@@ -24,19 +24,19 @@ const TRAITS = [
 const CHAR_DEF = {
   tal:        { name: 'Таль',       title: 'Атакующий жертвователь', T: 1.15,
                 desc: 'Шахи, ходы к королю, жертвы ради инициативы. Риск — его стихия.',
-                st: { aggr: 10, risk: 10, press: 2, simpl: 2, greed: 3, stub: 6 } },
+                st: { aggr: 10, risk: 10, press: 2, simpl: 1, greed: 2, stub: 5 } },
   karpov:     { name: 'Карпов',     title: 'Удав', T: .8,
                 desc: 'Тихие ходы, отнимает у тебя пространство и ходы, ждёт ошибки.',
-                st: { aggr: 3, risk: 2, press: 10, simpl: 6, greed: 5, stub: 7 } },
+                st: { aggr: 2, risk: 1, press: 10, simpl: 8, greed: 5, stub: 6 } },
   capablanca: { name: 'Капабланка', title: 'Упроститель-техник', T: .7,
                 desc: 'Меняет фигуры, переводит в выигранный эндшпиль, без лишних осложнений.',
-                st: { aggr: 3, risk: 2, press: 6, simpl: 10, greed: 4, stub: 4 } },
+                st: { aggr: 3, risk: 2, press: 5, simpl: 10, greed: 4, stub: 2 } },
   carlsen:    { name: 'Карлсен',    title: 'Выжиматель', T: .7,
                 desc: 'Не соглашается на ничью, избегает повторений, давит в «равных» позициях.',
-                st: { aggr: 5, risk: 4, press: 8, simpl: 3, greed: 5, stub: 10 } },
+                st: { aggr: 4, risk: 2, press: 7, simpl: 6, greed: 6, stub: 10 } },
   korchnoi:   { name: 'Корчной',    title: 'Материалист', T: .9,
                 desc: 'Берёт всё, что дают, принимает жертвы и потом упорно защищается.',
-                st: { aggr: 4, risk: 4, press: 5, simpl: 4, greed: 10, stub: 8 } },
+                st: { aggr: 4, risk: 7, press: 4, simpl: 2, greed: 10, stub: 8 } },
 };
 function weightsFrom(st, T) {
   const x = k => (st[k] - 5) / 5;               // −0.8 … +1
@@ -55,7 +55,8 @@ for (const [k, d] of Object.entries(CHAR_DEF)) PROFILES[k] = { ...d, ...weightsF
 const CHAR_GUARD = { 1300: .55, 1700: .75 };
 const CHARACTERS = Object.entries(PROFILES).filter(([k]) => k !== 'plain').flatMap(([k, p]) =>
   [1300, 1700].map(elo => ({ id: k + elo, name: `${p.name} ${elo}`, elo, profile: k, guard: CHAR_GUARD[elo] })));
-const OPPONENTS = [...LEVELS, ...CHARACTERS];
+const CUSTOMS = LEVELS.map(l => ({ id: 'custom' + l.elo, name: `Свой бот ${l.elo}`, elo: l.elo, profile: 'custom', guard: l.guard }));
+const OPPONENTS = [...LEVELS, ...CHARACTERS, ...CUSTOMS];
 
 const CLOCKS = [
   { label: '1+0',  min: 1,  inc: 0,  kind: 'Пуля' },
@@ -74,6 +75,10 @@ const cfg = Object.assign({ opp: 'lvl1100', clock: '10+0', color: 'random', eval
   JSON.parse(localStorage.getItem('chessCfg2') || '{}'));
 if (!OPPONENTS.find(o => o.id === cfg.opp)) cfg.opp = 'lvl1100';
 if (!CLOCKS.find(c => c.label === cfg.clock)) cfg.clock = '10+0';
+const MID_ST = { aggr: 5, risk: 5, press: 5, simpl: 5, greed: 5, stub: 5 };
+cfg.custom = Object.assign({ ...MID_ST }, cfg.custom || {});
+const setCustom = () => { PROFILES.custom = { name: 'Свой бот', st: cfg.custom, ...weightsFrom(cfg.custom, 1.0) }; };
+setCustom();
 const save = () => localStorage.setItem('chessCfg2', JSON.stringify(cfg));
 const opp = () => OPPONENTS.find(o => o.id === cfg.opp);
 const clk = () => CLOCKS.find(c => c.label === cfg.clock);
@@ -90,11 +95,19 @@ function traitBars(st, extra) {
 function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id)); }
 const BOTS = [
   { k: 'plain', name: 'Maia', title: 'Человеческий бот',
-    desc: 'Нейросеть, обученная на партиях живых людей: играет и ошибается как человек своего рейтинга, без любимого стиля.',
-    list: LEVELS },
+    desc: 'Нейросеть, обученная на партиях живых людей: играет и ошибается как человек своего рейтинга. Все характеристики ровно на 5 — точка отсчёта для остальных ботов и для твоего стиля.',
+    st: MID_ST, list: LEVELS },
   ...Object.entries(PROFILES).filter(([k]) => k !== 'plain').map(([k, p]) =>
     ({ k, name: p.name, title: p.title, desc: p.desc, st: p.st, list: CHARACTERS.filter(c => c.profile === k) })),
+  { k: 'custom', name: 'Свой бот', title: 'Характер на твой вкус', custom: true,
+    desc: 'Та же Maia, но характеристики выставляешь сам — хоть противоречивые: агрессия 10 и упрощение 10 разом.',
+    list: CUSTOMS },
 ];
+function traitSliders() {
+  return `<div class="tsl">${TRAITS.map(t => `<label class="tsrow" title="${t.hint}"><span>${t.name}</span>
+    <input type="range" min="1" max="10" step="1" value="${cfg.custom[t.k]}" data-t="${t.k}"/><b>${cfg.custom[t.k]}</b></label>`).join('')}
+    <button class="tsreset" type="button">Сбросить всё на 5</button></div>`;
+}
 cfg.lvl = cfg.lvl || {};
 const curOpp = opp();
 if (curOpp) cfg.lvl[curOpp.profile] = curOpp.id;
@@ -105,7 +118,7 @@ function renderMenu() {
     const o = botOpp(b), idx = b.list.indexOf(o), sel = b.k === selK;
     return `<div class="bot ${sel ? 'sel' : ''}" data-k="${b.k}">
       <div class="head"><b>${b.name}</b><span>${b.title}</span><em class="elo">~${o.elo}</em></div>
-      ${sel ? `<p>${b.desc}</p>${b.st ? traitBars(b.st) : ''}
+      ${sel ? `<p>${b.desc}</p>${b.custom ? traitSliders() : (b.st ? traitBars(b.st) : '')}
       <div class="slider"><input type="range" min="0" max="${b.list.length - 1}" step="1" value="${idx}" data-k="${b.k}"/>
         <div class="ticks">${b.list.map((x, i) => `<span class="${i === idx ? 'on' : ''}">${x.elo}</span>`).join('')}</div></div>` : ''}
     </div>`;
@@ -115,7 +128,8 @@ function renderMenu() {
   document.querySelectorAll('#colors .opt').forEach(b => b.classList.toggle('sel', b.dataset.color === cfg.color));
 }
 $('bots').onclick = e => {
-  if (e.target.closest('.slider')) return;
+  if (e.target.closest('.tsreset')) { cfg.custom = { ...MID_ST }; setCustom(); save(); renderMenu(); return; }
+  if (e.target.closest('.slider') || e.target.closest('.tsl')) return;
   const card = e.target.closest('.bot'); if (!card) return;
   const b = BOTS.find(x => x.k === card.dataset.k);
   if (opp().profile === b.k) return;
@@ -123,6 +137,7 @@ $('bots').onclick = e => {
 };
 $('bots').oninput = e => {
   const r = e.target.closest('input[type=range]'); if (!r) return;
+  if (r.dataset.t) { cfg.custom[r.dataset.t] = +r.value; r.nextElementSibling.textContent = r.value; setCustom(); save(); return; }
   const b = BOTS.find(x => x.k === r.dataset.k), o = b.list[+r.value];
   cfg.lvl[b.k] = o.id; cfg.opp = o.id; save();
   const card = r.closest('.bot');

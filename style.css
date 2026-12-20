@@ -225,3 +225,9 @@ body.theme-gray coords.squares:nth-of-type(odd) :nth-child(even),body.theme-gray
 .ticks{display:flex;justify-content:space-between;font-size:10px;color:#6b7078;font-variant-numeric:tabular-nums;padding:0 2px}
 .ticks span.on{color:#9fd16f;font-weight:600}
 h1.brand{letter-spacing:.04em}
+
+.tsl{margin:6px 0 2px}
+.tsrow{display:grid;grid-template-columns:86px 1fr 22px;align-items:center;gap:8px;font-size:12px;color:#cfd3d8;padding:1px 0}
+.tsrow input{width:100%;margin:0;accent-color:#6fa84a;height:22px}
+.tsrow b{text-align:right;font-variant-numeric:tabular-nums}
+.tsreset{background:none;border:0;color:#8b919a;font-size:12px;padding:4px 0;text-decoration:underline}
