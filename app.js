@@ -83,6 +83,32 @@ const save = () => localStorage.setItem('chessCfg2', JSON.stringify(cfg));
 const opp = () => OPPONENTS.find(o => o.id === cfg.opp);
 const clk = () => CLOCKS.find(c => c.label === cfg.clock);
 
+// ================= Maia =================
+const maia = new Maia3({
+  variant: '5m',
+  url: 'https://cdn.jsdelivr.net/npm/maia3-js@0.2.0/models/maia3_5m.onnx',
+  wasmPaths: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/',
+  numThreads: 1,
+  onProgress: (l, t) => {
+    $('maiaLoad').textContent = t ? `Скачивание нейросети… ${Math.round(100 * l / t)}% (~22 МБ, один раз)`
+                                  : `Скачивание нейросети… ${(l / 1048576).toFixed(1)} МБ`;
+  },
+});
+try { navigator.storage?.persist?.(); } catch {}
+let maiaReady = false;
+const setStart = () => { const b = $('start'); b.disabled = !maiaReady; b.textContent = maiaReady ? 'Играть' : 'Нейросеть загружается…'; };
+setStart();
+$('maiaLoad').textContent = 'Подготовка нейросети…';
+maia.load().then(() => {
+  maiaReady = true; setStart(); $('maiaLoad').classList.add('ok');
+  getSf();
+}).catch(err => {
+  console.error(err);
+  $('maiaLoad').innerHTML = 'Не удалось загрузить нейросеть: ' + err.message + '<br>Закрой другие вкладки и нажми сюда, чтобы перезагрузить.';
+  $('maiaLoad').onclick = () => location.reload();
+  $('maiaLoad').classList.add('err');
+});
+
 // ================= Экраны и меню =================
 function traitBars(st, extra) {
   return `<div class="traits">${TRAITS.map(t => {
@@ -97,7 +123,7 @@ const BOTS = [
   { k: 'plain', name: 'Maia', title: 'Человеческий бот',
     desc: 'Нейросеть, обученная на партиях живых людей: играет и ошибается как человек своего рейтинга. Все характеристики ровно на 5 — точка отсчёта для остальных ботов и для твоего стиля.',
     st: MID_ST, list: LEVELS },
-  ...Object.entries(PROFILES).filter(([k]) => k !== 'plain').map(([k, p]) =>
+  ...Object.keys(CHAR_DEF).map(k => [k, PROFILES[k]]).map(([k, p]) =>
     ({ k, name: p.name, title: p.title, desc: p.desc, st: p.st, list: CHARACTERS.filter(c => c.profile === k) })),
   { k: 'custom', name: 'Свой бот', title: 'Характер на твой вкус', custom: true,
     desc: 'Та же Maia, но характеристики выставляешь сам — хоть противоречивые: агрессия 10 и упрощение 10 разом.',
@@ -148,31 +174,6 @@ $('clocks').onclick = e => { const b = e.target.closest('.opt'); if (!b) return;
 $('colors').onclick = e => { const b = e.target.closest('.opt'); if (!b) return; cfg.color = b.dataset.color; save(); renderMenu(); };
 $('start').onclick = () => startGame();
 renderMenu();
-
-// ================= Maia =================
-const maia = new Maia3({
-  variant: '5m',
-  url: 'https://cdn.jsdelivr.net/npm/maia3-js@0.2.0/models/maia3_5m.onnx',
-  wasmPaths: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/',
-  numThreads: 1,
-  onProgress: (l, t) => {
-    $('maiaLoad').textContent = t ? `Скачивание нейросети… ${Math.round(100 * l / t)}% (~22 МБ, один раз)`
-                                  : `Скачивание нейросети… ${(l / 1048576).toFixed(1)} МБ`;
-  },
-});
-try { navigator.storage?.persist?.(); } catch {}
-let maiaReady = false;
-$('start').disabled = true;
-$('maiaLoad').textContent = 'Подготовка нейросети…';
-maia.load().then(() => {
-  maiaReady = true; $('start').disabled = false; $('maiaLoad').classList.add('ok');
-  getSf();
-}).catch(err => {
-  console.error(err);
-  $('maiaLoad').innerHTML = 'Не удалось загрузить нейросеть: ' + err.message + '<br>Закрой другие вкладки и нажми сюда, чтобы перезагрузить.';
-  $('maiaLoad').onclick = () => location.reload();
-  $('maiaLoad').classList.add('err');
-});
 
 // ================= Stockfish: проверка ходов и шкала =================
 const SF_WASM = 'https://unpkg.com/stockfish@19.0.2/bin/stockfish-19-lite-single.wasm';
