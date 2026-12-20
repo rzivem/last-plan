@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/>
+<title>Last Plan — шахматы</title>
+<link rel="stylesheet" href="vendor/chessground.base.css"/>
+<link rel="stylesheet" href="vendor/chessground.brown.css"/>
+<link rel="stylesheet" href="vendor/chessground.cburnett.css"/>
+<link rel="stylesheet" href="style.css"/>
+</head>
+<body>
+<!-- ===== МЕНЮ ===== -->
+<section id="menu" class="screen active">
+  <div class="topline"><h1>Новая партия</h1><button id="openProfile" class="chip">👤 <span id="menuNick"></span></button></div>
+  <div id="maiaLoad">Подготовка нейросети…</div>
+  <h2>Уровни</h2>
+  <div id="levels" class="grid"></div>
+  <h2>Характеры</h2>
+  <div id="characters"></div>
+  <h2>Часы</h2>
+  <div id="clocks" class="grid"></div>
+  <h2>Цвет</h2>
+  <div id="colors" class="grid three">
+    <button data-color="white" class="opt">♔ Белые</button>
+    <button data-color="random" class="opt">🎲 Случайно</button>
+    <button data-color="black" class="opt">♚ Чёрные</button>
+  </div>
+  <button id="start" class="primary">Играть</button>
+</section>
+
+<!-- ===== ПРОФИЛЬ ===== -->
+<section id="profile" class="screen">
+  <div class="topline"><button id="closeProfile" class="back">← Назад</button><h1>Профиль</h1></div>
+  <label class="field"><span>Ник</span><input id="nick" maxlength="20" autocomplete="off"/></label>
+  <div class="ccbox">
+    <span class="cclabel">Ник на Chess.com</span>
+    <div class="field ccfield"><input id="ccNick" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="не привязан"/><button id="ccSync" class="iconbtn" title="Обновить">↻</button></div>
+  </div>
+  <p id="ccMsg" class="note"></p>
+  <div id="stats" class="stats"></div>
+  <div id="playerStyle"></div>
+  <div class="tabs"><button data-tab="history" class="tab sel">История</button><button data-tab="settings" class="tab">Настройки</button></div>
+  <div id="tab-history">
+    <details id="pgnBox" class="pgnbox"><summary>＋ Вставить партию (PGN)</summary>
+      <textarea id="pgnText" rows="7" placeholder="Вставь сюда PGN партии с Chess.com или Lichess"></textarea>
+      <div id="pgnSide" class="hidden"><p class="note">За кого ты играл в этой партии?</p><div class="grid"><button id="pgnW" class="opt"></button><button id="pgnB" class="opt"></button></div></div>
+      <p id="pgnMsg" class="note"></p>
+      <button id="pgnAdd" class="primary">Добавить и разобрать</button>
+    </details>
+    <div id="batchBox" class="batch hidden"><button id="batchBtn" class="ghost"></button><div id="batchProg" class="hidden"><div class="rvbar"><i id="batchBar"></i></div><small id="batchText"></small></div></div>
+    <div id="historyList"></div>
+  </div>
+  <div id="tab-settings" class="hidden">
+    <label class="toggle"><span>Шкала оценки над доской</span><input type="checkbox" id="setEval"/><i></i></label>
+    <h2>Тема доски</h2>
+    <div id="themes" class="themes"></div>
+    <button id="exportBtn" class="ghost">⬇ Экспорт истории и профиля</button>
+    <button id="importBtn" class="ghost">⬆ Импорт из файла</button>
+    <button id="copyBtn" class="ghost">📋 Скопировать копию как текст</button>
+    <details id="backupBox" class="pgnbox"><summary>＋ Вставить из текста</summary>
+      <textarea id="backupText" rows="5" placeholder="Вставь сюда скопированную резервную копию"></textarea>
+      <button id="backupImport" class="primary">Импортировать</button>
+    </details>
+    <input type="file" id="importFile" accept=".json,application/json,application/octet-stream,text/plain" class="hidden"/>
+    <button id="wipeBtn" class="ghost danger">Удалить всю историю</button>
+    <p id="storageNote" class="note"></p>
+  </div>
+</section>
+
+<!-- ===== ПАРТИЯ ===== -->
+<section id="game" class="screen">
+  <div id="evalrow"><span id="evaltext">+0.2</span><div id="evalbar"><div id="evalfill"></div></div></div>
+  <div class="pname top"><span id="oppName"></span><span id="status"></span></div>
+  <div id="boardbox"><div id="board"></div></div>
+  <div class="under">
+    <span id="myName" class="pname"></span>
+    <span id="clockBottom" class="clock"></span>
+  </div>
+  <div id="moves"></div>
+  <div class="toolbar">
+    <button id="resign"><span>🏳</span>Сдаться</button>
+    <button id="undo"><span>↶</span>Отменить</button>
+  </div>
+  <div id="over" class="hidden">
+    <div class="card">
+      <div id="overText"></div>
+      <button id="toReview" class="primary">Разбор партии</button>
+      <button id="rematch" class="ghost">Реванш</button>
+      <button id="toMenu" class="ghost">В меню</button>
+    </div>
+  </div>
+</section>
+
+<!-- ===== РАЗБОР ===== -->
+<section id="review" class="screen">
+  <div class="topline"><button id="closeReview" class="back">← Назад</button><h1>Разбор</h1></div>
+  <div id="rvProgress" class="progress hidden"><div id="rvBar"></div><span id="rvText"></span></div>
+  <div id="rvSummary"></div>
+  <div class="boardwrap">
+    <div id="rvEval" class="evalbar2"><div class="fill"></div><span class="txt">0.0</span></div>
+    <div id="rboard"></div>
+  </div>
+  <div id="rvInfo" class="rvinfo"></div>
+  <div class="actions nav">
+    <button data-nav="first">⏮</button><button data-nav="prev">◀</button>
+    <button data-nav="next">▶</button><button data-nav="last">⏭</button>
+  </div>
+  <div id="rvMoves" class="rvmoves"></div>
+</section>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
