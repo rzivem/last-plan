@@ -88,18 +88,47 @@ function traitBars(st, extra) {
   }).join('')}</div>`;
 }
 function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id)); }
-const optBtn = o => `<button class="opt ${o.id === cfg.opp ? 'sel' : ''}" data-id="${o.id}">${o.profile === 'plain' ? o.name : '~' + o.elo}<small>${o.profile === 'plain' ? 'шкала Maia' : 'эло Maia'}</small></button>`;
+const BOTS = [
+  { k: 'plain', name: 'Maia', title: 'Человеческий бот',
+    desc: 'Нейросеть, обученная на партиях живых людей: играет и ошибается как человек своего рейтинга, без любимого стиля.',
+    list: LEVELS },
+  ...Object.entries(PROFILES).filter(([k]) => k !== 'plain').map(([k, p]) =>
+    ({ k, name: p.name, title: p.title, desc: p.desc, st: p.st, list: CHARACTERS.filter(c => c.profile === k) })),
+];
+cfg.lvl = cfg.lvl || {};
+const curOpp = opp();
+if (curOpp) cfg.lvl[curOpp.profile] = curOpp.id;
+function botOpp(b) { return b.list.find(o => o.id === cfg.lvl[b.k]) || b.list[Math.floor((b.list.length - 1) / 2)]; }
 function renderMenu() {
-  $('levels').innerHTML = LEVELS.map(optBtn).join('');
-  $('characters').innerHTML = Object.entries(PROFILES).filter(([k]) => k !== 'plain').map(([k, p]) => `
-    <div class="char"><div class="head"><b>${p.name}</b><span>${p.title}</span></div><p>${p.desc}</p>${traitBars(p.st)}
-    <div class="grid">${CHARACTERS.filter(c => c.profile === k).map(optBtn).join('')}</div></div>`).join('');
+  const selK = opp().profile;
+  $('bots').innerHTML = BOTS.map(b => {
+    const o = botOpp(b), idx = b.list.indexOf(o), sel = b.k === selK;
+    return `<div class="bot ${sel ? 'sel' : ''}" data-k="${b.k}">
+      <div class="head"><b>${b.name}</b><span>${b.title}</span><em class="elo">~${o.elo}</em></div>
+      ${sel ? `<p>${b.desc}</p>${b.st ? traitBars(b.st) : ''}
+      <div class="slider"><input type="range" min="0" max="${b.list.length - 1}" step="1" value="${idx}" data-k="${b.k}"/>
+        <div class="ticks">${b.list.map((x, i) => `<span class="${i === idx ? 'on' : ''}">${x.elo}</span>`).join('')}</div></div>` : ''}
+    </div>`;
+  }).join('');
   $('clocks').innerHTML = CLOCKS.map(c =>
     `<button class="opt ${c.label === cfg.clock ? 'sel' : ''}" data-l="${c.label}">${c.label}<small>${c.kind}</small></button>`).join('');
   document.querySelectorAll('#colors .opt').forEach(b => b.classList.toggle('sel', b.dataset.color === cfg.color));
 }
-const pickOpp = e => { const b = e.target.closest('.opt'); if (!b) return; cfg.opp = b.dataset.id; save(); renderMenu(); };
-$('levels').onclick = pickOpp; $('characters').onclick = pickOpp;
+$('bots').onclick = e => {
+  if (e.target.closest('.slider')) return;
+  const card = e.target.closest('.bot'); if (!card) return;
+  const b = BOTS.find(x => x.k === card.dataset.k);
+  if (opp().profile === b.k) return;
+  cfg.opp = botOpp(b).id; save(); renderMenu();
+};
+$('bots').oninput = e => {
+  const r = e.target.closest('input[type=range]'); if (!r) return;
+  const b = BOTS.find(x => x.k === r.dataset.k), o = b.list[+r.value];
+  cfg.lvl[b.k] = o.id; cfg.opp = o.id; save();
+  const card = r.closest('.bot');
+  card.querySelector('.elo').textContent = '~' + o.elo;
+  card.querySelectorAll('.ticks span').forEach((s, i) => s.classList.toggle('on', i === +r.value));
+};
 $('clocks').onclick = e => { const b = e.target.closest('.opt'); if (!b) return; cfg.clock = b.dataset.l; save(); renderMenu(); };
 $('colors').onclick = e => { const b = e.target.closest('.opt'); if (!b) return; cfg.color = b.dataset.color; save(); renderMenu(); };
 $('start').onclick = () => startGame();

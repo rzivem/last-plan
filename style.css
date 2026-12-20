@@ -209,3 +209,19 @@ body.theme-gray coords.squares:nth-of-type(odd) :nth-child(even),body.theme-gray
 .rvbar i{display:block;height:100%;width:0;background:#6fa84a;transition:width .3s}
 #batchText{display:block;color:#8b919a;font-size:12px;margin-top:4px}
 .acc-line + .acc-line{margin-top:8px}
+
+/* ===== Боты ===== */
+.bot{background:#1b1d22;border:1px solid #2a2d34;border-radius:12px;padding:10px 12px;margin-bottom:6px;cursor:pointer;transition:border-color .15s,background .15s}
+.bot.sel{border-color:#6fa84a;background:#1f2620;cursor:default}
+.bot .head{display:flex;align-items:baseline;gap:8px;min-width:0}
+.bot .head b{font-size:15px;flex:none}
+.bot .head span{font-size:12px;color:#8b919a;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bot .head .elo{font-style:normal;font-size:13px;color:#cfd3d8;font-variant-numeric:tabular-nums;flex:none}
+.bot.sel .head .elo{color:#9fd16f}
+.bot p{margin:8px 0 4px;font-size:12px;color:#9aa0a6;line-height:1.4}
+.bot .traits{margin:6px 0 4px}
+.slider{margin-top:8px}
+.slider input{width:100%;margin:0;accent-color:#6fa84a;height:22px}
+.ticks{display:flex;justify-content:space-between;font-size:10px;color:#6b7078;font-variant-numeric:tabular-nums;padding:0 2px}
+.ticks span.on{color:#9fd16f;font-weight:600}
+h1.brand{letter-spacing:.04em}
