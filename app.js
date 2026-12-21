@@ -689,7 +689,7 @@ const CLS = {
 let rvJob = 0;
 async function evalPos(fen, job) {
   const lines = {}; let bm = null;
-  await sfRun('review', ['setoption name MultiPV value 2', 'position fen ' + fen, 'go depth 14 movetime 1000'], l => {
+  await sfRun('review', ['setoption name MultiPV value 5', 'position fen ' + fen, 'go depth 14 movetime 1000'], l => {
     if (job !== rvJob) return;
     if (l.startsWith('info') && l.includes(' score ') && !l.includes('bound')) {
       const m = l.match(/score (cp|mate) (-?\d+)/), pv = l.match(/ pv (\S+)/), mp = l.match(/ multipv (\d+)/);
@@ -698,7 +698,9 @@ async function evalPos(fen, job) {
     if (l.startsWith('bestmove')) { const b = l.split(' ')[1]; if (b && b !== '(none)') bm = b; }
   }, 4000);
   const l1 = lines[1] || { cp: 0, pv: null }, l2 = lines[2];
-  return { cp: l1.cp, best: bm || l1.pv, cp2: l2 ? l2.cp : null };
+  const mpv = [];
+  for (let k = 1; k <= 5; k++) if (lines[k] && lines[k].pv) mpv.push([lines[k].pv, Math.max(-100000, Math.min(100000, lines[k].cp))]);
+  return { cp: l1.cp, best: bm || l1.pv, cp2: l2 ? l2.cp : null, mpv };
 }
 
 function isSacrifice(fenBefore, uci) {
@@ -721,21 +723,49 @@ function phaseOf(fen, ply) {
   return ply < 20 ? 'open' : 'mid';
 }
 
+const ANALYSIS_V = 3;
+// Рейтинг стороны для Maia: Chess.com-рейтинг из партии, у ботов — их уровень.
+function sideMaiaElo(g, side) {
+  const e = g.elo && g.elo[side];
+  if (e) return maiaElo(e);
+  const o = OPPONENTS.find(x => x.id === g.opp?.id);
+  return o ? o.maia : maiaElo(900);
+}
+// Вероятности ходов Stockfish-топа «глазами» Maia: как часто человек этого рейтинга выбрал бы каждый
+async function maiaProbs(g, fens, mpv, job) {
+  if (!maiaReady) return null;
+  const out = fens.map(() => null), req = [];
+  for (let i = 16; i < g.moves.length; i++) {
+    if (!mpv[i] || mpv[i].length < 2) continue;
+    const side = i % 2 === 0 ? 'w' : 'b', elo = sideMaiaElo(g, side);
+    req.push({ i, q: { fen: fens[i], selfElo: elo, oppoElo: sideMaiaElo(g, side === 'w' ? 'b' : 'w'), priorMoves: g.moves.slice(0, i) } });
+  }
+  try {
+    for (let k = 0; k < req.length; k += 8) {
+      if (job !== rvJob) return null;
+      const chunk = req.slice(k, k + 8);
+      const res = await maia.predictBatch(chunk.map(r => r.q), { topK: 0 });
+      chunk.forEach((r, j) => { const mv = res[j].moves; out[r.i] = mpv[r.i].map(([u]) => +((mv.get(u) || 0).toFixed(4))); });
+    }
+  } catch (e) { console.warn('maia probs', e); return null; }
+  return out;
+}
+
 async function analyzeGame(g, onProg) {
   const job = ++rvJob;
   sfStop();
   const c = new Chess(); const fens = [c.fen()];
   for (const u of g.moves) { c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); fens.push(c.fen()); }
-  const whiteCp = [], best = [], gap = [];
+  const whiteCp = [], best = [], gap = [], mpv = [];
   for (let i = 0; i < fens.length; i++) {
     if (job !== rvJob) return null;
     const p = new Chess(fens[i]), stm = p.turn();
     let r;
-    if (p.isCheckmate()) r = { cp: -100000, best: null };
-    else if (p.isDraw() || p.isStalemate()) r = { cp: 0, best: null };
+    if (p.isCheckmate()) r = { cp: -100000, best: null, mpv: [] };
+    else if (p.isDraw() || p.isStalemate()) r = { cp: 0, best: null, mpv: [] };
     else r = await evalPos(fens[i], job);
     if (job !== rvJob) return null;
-    whiteCp.push(stm === 'w' ? r.cp : -r.cp); best.push(r.best);
+    whiteCp.push(stm === 'w' ? r.cp : -r.cp); best.push(r.best); mpv.push(r.mpv || []);
     gap.push(r.cp2 == null ? 0 : Math.max(0, wpc(r.cp) - wpc(r.cp2)));
     onProg(i + 1, fens.length);
   }
@@ -760,7 +790,9 @@ async function analyzeGame(g, onProg) {
   const ph = {};
   for (const s of ['w', 'b']) for (const f of ['open', 'mid', 'end'])
     ph[s + f] = avg(accM.filter((_, i) => (i % 2 === 0) === (s === 'w') && phase[i] === f));
-  return { v: 2, fens, whiteCp, best, gap, cls, accM, phase, acc: { w: avg(side('w')) ?? 0, b: avg(side('b')) ?? 0 }, ph };
+  const mp = await maiaProbs(g, fens, mpv, job);
+  if (job !== rvJob) return null;
+  return { v: 3, fens, whiteCp, best, gap, mpv, mp, cls, accM, phase, acc: { w: avg(side('w')) ?? 0, b: avg(side('b')) ?? 0 }, ph };
 }
 
 let rv = null, rcg = null;
@@ -776,7 +808,7 @@ async function openReview(g, back) {
   rcg.set({ orientation: g.color });
   $('rvEval').classList.toggle('flip', g.color === 'black');
   $('rvSummary').innerHTML = ''; $('rvMoves').innerHTML = ''; $('rvInfo').textContent = '';
-  if (g.analysis?.v === 2) {
+  if (g.analysis?.v >= 2) {
     rv.a = rebuild(g);
   } else {
     $('rvProgress').classList.remove('hidden');
@@ -793,7 +825,9 @@ async function openReview(g, back) {
   renderSummary(); renderRvMoves(); goto(rv.cur);
 }
 function storeAnalysis(g, a) {
-  g.analysis = { v: 2, whiteCp: a.whiteCp, best: a.best, gap: a.gap, cls: a.cls, accM: a.accM, phase: a.phase, acc: a.acc, ph: a.ph };
+  g.analysis = { v: a.v || 2, whiteCp: a.whiteCp, best: a.best, gap: a.gap, mpv: a.mpv, mp: a.mp, cls: a.cls, accM: a.accM, phase: a.phase, acc: a.acc, ph: a.ph };
+  delete g.sc;
+  try { gameStyleCounts(g); } catch (e) { console.warn('style', e); }
   if (g.id !== undefined) DB.put(g).catch(console.error);
 }
 function rebuild(g) {
@@ -961,92 +995,176 @@ $('pgnW').onclick = () => finishImport('white');
 $('pgnB').onclick = () => finishImport('black');
 
 // ================= Стиль игрока =================
-const TRAIT_SCALE = {        // low → 1, base → 5, top → 10 (примерная калибровка)
-  aggr:  { low: .04, base: .12, top: .25 },
-  risk:  { low: -.01, base: .01, top: .05 },
-  press: { low: -.03, base: 0, top: .04 },
-  simpl: { low: .02, base: .07, top: .15 },
-  greed: { low: .3, base: .6, top: .9 },
-  stub:  { low: .5, base: .8, top: 1 },
-};
-const MIN_SAMPLES = { aggr: 30, risk: 30, press: 20, simpl: 30, greed: 10, stub: 4 };
-function toScore(k, r) {
-  const { low, base, top } = TRAIT_SCALE[k];
-  const v = r >= base ? 5 + 5 * (r - base) / (top - base) : 5 - 4 * (base - r) / (base - low);
-  return Math.max(1, Math.min(10, Math.round(v)));
-}
-const STYLE_V = 1;
-function gameStyleCounts(g) {
-  const anOk = g.analysis && g.analysis.v === 2;
-  if (g.sc && g.sc.v === STYLE_V && g.sc.an === anOk) return g.sc;
-  const n = { v: STYLE_V, an: anOk, moves: 0, aggr: 0, quiet: 0, press: 0, trades: 0, capOpp: 0, capTaken: 0,
-              anMoves: 0, sac: 0, repOpp: 0, repAvoid: 0 };
-  const meW = g.color === 'white', an = anOk ? g.analysis : null;
-  const c = new Chess(); const seen = new Set([posKey(c.fen())]);
-  for (let i = 0; i < g.moves.length; i++) {
-    const u = g.moves[i], mine = (i % 2 === 0) === meW, fenBefore = c.fen();
-    if (!mine) {
-      try { c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch { break; }
-      seen.add(posKey(c.fen())); continue;
-    }
-    const enemy = c.turn() === 'w' ? 'b' : 'w';
-    const legal = c.moves({ verbose: true });
-    const good = m => m.captured && (VAL[m.captured] >= VAL[m.piece] || c.attackers(m.to, enemy).length === 0);
-    const goodCaps = new Set(legal.filter(good).map(m => m.from + m.to));
-    // для давления и повторений перебираем тихие альтернативы
-    let canRep = false, altMob = [], i0 = i >= 12;
-    for (const m of legal) {
-      const quietAlt = !m.captured && !m.san.includes('+');
-      if (!(seen.size > 4) && !(i0 && quietAlt)) continue;
-      c.move(m);
-      if (seen.size > 4 && seen.has(posKey(c.fen()))) canRep = true;
-      if (i0 && quietAlt) altMob.push(c.moves().length);
-      c.undo();
-    }
-    let m;
-    try { m = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch { break; }
-    if (!m) break;
-    const key = posKey(c.fen());
-    n.moves++;
-    if (goodCaps.size) { n.capOpp++; if (goodCaps.has(m.from + m.to)) n.capTaken++; }
-    if (canRep) { n.repOpp++; if (!seen.has(key)) n.repAvoid++; }
-    const check = /[+#]/.test(m.san);
-    const ek = c.board().flat().find(x => x && x.type === 'k' && x.color === enemy);
-    const near = ek && m.piece !== 'k' && Math.max(Math.abs(ek.square.charCodeAt(0) - m.to.charCodeAt(0)), Math.abs(+ek.square[1] - +m.to[1])) <= 2;
-    if (check || near) n.aggr++;
-    const capV = m.captured ? VAL[m.captured] : 0;
-    if (m.captured && m.piece !== 'p' && capV >= VAL[m.piece] - .5) n.trades++;
-    if (!m.captured && !check && altMob.length > 2) {
-      const avgAlt = altMob.reduce((a, b) => a + b, 0) / altMob.length;
-      if (avgAlt > 0) { n.quiet++; n.press += (avgAlt - c.moves().length) / avgAlt; }
-    }
-    if (an) {
-      n.anMoves++;
-      const k = an.cls[i];
-      if (isSacrifice(fenBefore, u) && (k === 'good' || k === 'great' || k === 'brilliant' || check || near)) n.sac++;
-    }
-    seen.add(key);
+// Методика: стиль виден только в развилках — где было несколько приемлемых ходов (потеря ≤ 5% шансов).
+// Частые оси (агрессия, упрощение, жадность, повторения) сравниваются с ожиданием Maia для твоего рейтинга,
+// редкие (риск, «единственные ходы», борьба в проигранном) — с твоими соперниками с Chess.com/PGN.
+// 5 — как типичный игрок твоего уровня.
+const STYLE_V = 2, OK_LOSS = 5, OPEN_PLY = 16;
+const sqDist = (a, b) => Math.max(Math.abs(a.charCodeAt(0) - b.charCodeAt(0)), Math.abs(+a[1] - +b[1]));
+function kingSq(c, color) { const k = c.board().flat().find(x => x && x.type === 'k' && x.color === color); return k ? k.square : null; }
+function isAttacking(c, m, eK) {
+  if (m.san.includes('+')) return true;
+  if (!eK) return false;
+  if (m.piece !== 'k' && m.piece !== 'p' && sqDist(m.to, eK) <= 2) return true;
+  if (m.piece === 'p') {                                   // пешечный штурм рокированного короля
+    const kf = eK.charCodeAt(0), side = kf >= 102 ? 'k' : kf <= 99 ? 'q' : null;
+    const homeRank = m.color === 'w' ? '8' : '1';
+    if (side && eK[1] === homeRank && Math.abs(m.to.charCodeAt(0) - kf) <= 1) return true;
+    if (sqDist(m.to, eK) <= 2) return true;
   }
-  g.sc = n;
+  return false;
+}
+function isTrade(m) { return m.captured && m.captured !== 'p' && m.piece !== 'k' && m.piece !== 'p' && Math.abs(VAL[m.captured] - VAL[m.piece]) <= 1; }
+function capGain(c, m) {                                  // грубая оценка выигрыша материала взятием
+  if (!m.captured) return 0;
+  const them = m.color === 'w' ? 'b' : 'w';
+  c.move(m); const def = c.attackers(m.to, them).length; c.undo();
+  return def ? VAL[m.captured] - VAL[m.promotion || m.piece] : VAL[m.captured];
+}
+function safeMoves(c) {                                   // ходы стороны на ходу, после которых фигуру не съедят дешевле
+  const me = c.turn(), them = me === 'w' ? 'b' : 'w';
+  let n = 0;
+  for (const m of c.moves({ verbose: true })) {
+    const att = c.attackers(m.to, them);
+    if (!att.length || m.piece === 'k') { n++; continue; }
+    const minA = Math.min(...att.map(q => VAL[c.get(q).type] || 100));
+    const def = c.attackers(m.to, me).filter(q => q !== m.from).length;
+    if (minA >= VAL[m.promotion || m.piece] && def) n++;
+  }
   return n;
 }
-function playerTraits(games) {
-  const n = { moves: 0, aggr: 0, quiet: 0, press: 0, trades: 0, capOpp: 0, capTaken: 0,
-              anMoves: 0, sac: 0, repOpp: 0, repAvoid: 0, losses: 0, resigned: 0 };
-  for (const g of games) {
-    const sc = gameStyleCounts(g);
-    for (const k in n) if (k in sc) n[k] += sc[k];
-    if (g.result === 'l' && g.source === 'chesscom') { n.losses++; if (/resignation/i.test(g.termination || '')) n.resigned++; }
-    else if (g.result === 'l' && g.source !== 'pgn') { n.losses++; if (g.text === 'Ты сдался.') n.resigned++; }
+function emptySide() {
+  const f = () => ({ n: 0, k: 0, e: 0 });
+  return { aggr: f(), simpl: f(), greed: f(), rep: f(), tech: f(), riskMoves: 0, riskSac: 0, pressA: { n: 0, sum: 0 }, pressB: { n: 0, k: 0 }, lost: { n: 0, k: 0 } };
+}
+// Одна развилка: A — приемлемые ходы, cat — признак категории. Возвращает факт и ожидание.
+function fork(st, A, played, cat, probs) {
+  const C = A.filter(x => cat(x.m)), N = A.filter(x => !cat(x.m));
+  if (!C.length || !N.length) return;
+  const pm = A.find(x => x.u === played); if (!pm) return;
+  let pa = 0, pc = 0;
+  for (const x of A) { const p = x.p != null ? x.p : null; if (p == null) { pa = -1; break; } pa += p; if (cat(x.m)) pc += p; }
+  const e = pa > 0.02 ? pc / pa : C.length / A.length;
+  st.n++; st.e += e; if (cat(pm.m)) st.k++;
+}
+function scanSide(g, a, fens, side, ctl) {
+  const S = emptySide(), w = side === 'w', sg = w ? 1 : -1;
+  let reachedLost = false;
+  for (let i = w ? 0 : 1; i < g.moves.length; i += 2) {
+    const before = wpc(sg * a.whiteCp[i]), after = wpc(sg * a.whiteCp[i + 1]);
+    if (before <= 15) reachedLost = true;
+    if (i < OPEN_PLY || before >= 90 || before <= 10) continue;
+    const c = new Chess(fens[i]);
+    const legal = c.moves({ verbose: true }); if (legal.length < 2 || c.inCheck()) continue;
+    const u = g.moves[i], played = legal.find(m => m.from + m.to + (m.promotion || '') === u); if (!played) continue;
+    const lv = a.mpv[i] || []; if (lv.length < 2) continue;
+    const bestW = wpc(lv[0][1]), probs = a.mp && a.mp[i];
+    const A = [];
+    lv.forEach(([uu, cp], k) => {
+      if (bestW - wpc(cp) > OK_LOSS) return;
+      const m = legal.find(x => x.from + x.to + (x.promotion || '') === uu); if (m) A.push({ u: uu, m, p: probs ? probs[k] : null });
+    });
+    const pLoss = Math.max(0, bestW - after);
+    if (pLoss <= OK_LOSS && !A.find(x => x.u === u)) A.push({ u, m: played, p: null });
+    // риск: жертвы среди всех ходов
+    S.riskMoves++;
+    if (isSacrifice(fens[i], u) && pLoss <= 15) S.riskSac++;
+    // давление Б: после тихого хода у соперника хорош только один ход
+    if (!played.captured && !played.san.includes('+') && a.gap[i + 1] != null && after > 10 && after < 90) {
+      S.pressB.n++; if (a.gap[i + 1] >= 10) S.pressB.k++;
+    }
+    if (ctl || A.length < 2) continue;
+    const prev = i > 0 ? g.moves[i - 1] : null, recapture = m => m.captured && prev && prev.slice(2, 4) === m.to;
+    const eK = kingSq(c, w ? 'b' : 'w');
+    // агрессия: среди тихих (без взятий) приемлемых ходов
+    fork(S.aggr, A.filter(x => !x.m.captured), u, m => isAttacking(c, m, eK), probs);
+    // упрощение в равной позиции / техника при перевесе
+    const As = A.filter(x => !recapture(x.m));
+    if (before >= 35 && before <= 65) fork(S.simpl, As, u, isTrade, probs);
+    else if (before > 65) fork(S.tech, As, u, isTrade, probs);
+    // жадность: выигрыш материала ≥ 1 при равноценной альтернативе
+    const oppSac = prev && isSacrifice(fens[i - 1], prev);
+    fork(S.greed, As, u, m => capGain(c, m) >= 1 || (oppSac && !!m.captured), probs);
+    // упорство А: отказ от повторения при равной позиции
+    if (before >= 40 && before <= 60 && i >= 8) {
+      const seen = new Set(); for (let k = i - 1; k >= 0; k -= 1) seen.add(posKey(fens[k]));
+      const rep = m => { c.move(m); const r = seen.has(posKey(c.fen())); c.undo(); return r; };
+      fork(S.rep, A, u, m => !rep(m), probs);
+    }
+    // давление А: подвижность соперника против приемлемых тихих альтернатив
+    const Q = A.filter(x => !x.m.captured && !x.m.san.includes('+'));
+    if (Q.length >= 2 && Q.find(x => x.u === u)) {
+      const mob = Q.map(x => { c.move(x.m); const n = safeMoves(c); c.undo(); return { u: x.u, n }; });
+      const avgM = mob.reduce((t, x) => t + x.n, 0) / mob.length, mine = mob.find(x => x.u === u).n;
+      if (avgM > 0) { S.pressA.n++; S.pressA.sum += (avgM - mine) / avgM; }
+    }
   }
-  const cnt = { aggr: n.moves, risk: n.anMoves, press: n.quiet, simpl: n.moves, greed: n.capOpp, stub: n.repOpp + n.losses };
-  const rate = {
-    aggr: n.aggr / n.moves, risk: n.sac / n.anMoves, press: n.press / n.quiet, simpl: n.trades / n.moves,
-    greed: n.capTaken / n.capOpp,
-    stub: (n.repOpp ? n.repAvoid / n.repOpp : 1) * .6 + (n.losses ? 1 - n.resigned / n.losses : 1) * .4,
+  // упорство Б: дошёл до ≤15% — сдался или боролся
+  if (reachedLost) {
+    const t = g.termination || '', mine = (g.color === 'white') === w;
+    let resigned = null;
+    if (g.source === 'chesscom' || (g.source === 'pgn' && t)) {
+      if (/agreement|соглаш/i.test(t)) resigned = null;
+      else { const lostHere = mine ? g.result === 'l' : g.result === 'w'; resigned = lostHere && /resign/i.test(t); }
+    } else if (g.source !== 'pgn' && mine) resigned = g.text === 'Ты сдался.';
+    if (resigned !== null) { S.lost.n++; if (!resigned) S.lost.k++; }
+  }
+  return S;
+}
+function gameStyleCounts(g) {
+  const ok = g.analysis && g.analysis.v >= 3 && g.analysis.mpv;
+  if (!ok) return null;
+  if (g.sc && g.sc.v === STYLE_V) return g.sc;
+  const c = new Chess(); const fens = [c.fen()];
+  for (const u of g.moves) { c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); fens.push(c.fen()); }
+  const me = g.color === 'white' ? 'w' : 'b', op = me === 'w' ? 'b' : 'w';
+  const human = g.source === 'chesscom' || g.source === 'pgn';
+  g.sc = { v: STYLE_V, me: scanSide(g, g.analysis, fens, me, false), ctl: human ? scanSide(g, g.analysis, fens, op, true) : null };
+  return g.sc;
+}
+const clamp1 = x => Math.max(-1, Math.min(1, x));
+const toTen = d => Math.max(1, Math.min(10, Math.round(d >= 0 ? 5 + 5 * d : 5 + 4 * d)));
+// доля против ожидания: сглаживание 10 «виртуальными» развилками, растяжка ×2
+function propD(k, n, E) {
+  E = Math.max(.02, Math.min(.98, E));
+  const o = (k + 10 * E) / (n + 10);
+  return clamp1(2 * (o > E ? (o - E) / (1 - E) : (o - E) / E));
+}
+// частота против контрольной группы (логарифм отношения)
+function rateD(k, n, c, prior) { const r = (k + prior * c) / (n + prior); return clamp1(Math.log2(r / c) / 2); }
+const STYLE_MIN = { aggr: 15, risk: 150, press: 15, simpl: 15, greed: 15, stub: 8 };
+function playerTraits(games) {
+  const P = emptySide(), C = emptySide(); let used = 0;
+  const add = (T, S) => {
+    for (const k of ['aggr', 'simpl', 'greed', 'rep', 'tech']) { T[k].n += S[k].n; T[k].k += S[k].k; T[k].e += S[k].e; }
+    T.riskMoves += S.riskMoves; T.riskSac += S.riskSac;
+    T.pressA.n += S.pressA.n; T.pressA.sum += S.pressA.sum; T.pressB.n += S.pressB.n; T.pressB.k += S.pressB.k;
+    T.lost.n += S.lost.n; T.lost.k += S.lost.k;
   };
-  const out = {};
-  for (const t of TRAITS) out[t.k] = cnt[t.k] >= MIN_SAMPLES[t.k] ? toScore(t.k, rate[t.k]) : null;
+  for (const g of games) { const sc = gameStyleCounts(g); if (!sc) continue; used++; add(P, sc.me); if (sc.ctl) add(C, sc.ctl); }
+  const ctlRate = (k, n, base, prior) => (k + prior * base) / (n + prior);
+  const out = {}, cnt = {};
+  const fx = (k, X) => { cnt[k] = X.n; out[k] = X.n >= STYLE_MIN[k] ? toTen(propD(X.k, X.n, X.e / X.n)) : null; };
+  fx('aggr', P.aggr); fx('simpl', P.simpl); fx('greed', P.greed);
+  // риск: жертвы на ход против соперников
+  const cRisk = ctlRate(C.riskSac, C.riskMoves, .012, 300);
+  cnt.risk = P.riskMoves;
+  out.risk = P.riskMoves >= STYLE_MIN.risk ? toTen(rateD(P.riskSac, P.riskMoves, cRisk, 150)) : null;
+  // давление: А (подвижность) + Б (единственные ходы против соперников)
+  const dA = P.pressA.n ? clamp1(P.pressA.sum / (P.pressA.n + 10) / .08) : 0;
+  const cB = ctlRate(C.pressB.k, C.pressB.n, .3, 40);
+  const dB = P.pressB.n ? propD(P.pressB.k, P.pressB.n, cB) : 0;
+  cnt.press = P.pressA.n;
+  out.press = P.pressA.n >= STYLE_MIN.press ? toTen((P.pressA.n * dA + .5 * P.pressB.n * dB) / (P.pressA.n + .5 * P.pressB.n)) : null;
+  // упорство: А (повторения, против Maia) + Б (борьба в проигранном, против соперников)
+  const sA = P.rep.n ? propD(P.rep.k, P.rep.n, P.rep.e / P.rep.n) : 0;
+  const cL = ctlRate(C.lost.k, C.lost.n, .5, 6);
+  const sB = P.lost.n ? propD(P.lost.k, P.lost.n, cL) : 0;
+  const wA = P.rep.n, wB = 3 * P.lost.n;
+  cnt.stub = P.rep.n + P.lost.n;
+  out.stub = wA + wB >= STYLE_MIN.stub ? toTen((wA * sA + wB * sB) / (wA + wB)) : null;
+  out._cnt = cnt; out._used = used; out._tech = P.tech.n >= 10 ? Math.round(100 * P.tech.k / P.tech.n) : null;
+  out._techE = P.tech.n >= 10 ? Math.round(100 * P.tech.e / P.tech.n) : null;
   return out;
 }
 function closestChar(st) {
@@ -1058,6 +1176,16 @@ function closestChar(st) {
     if (dd < bd) { bd = dd; best = d; }
   }
   return best;
+}
+function styleNote(st, games) {
+  const old = games.filter(g => g.analysis && !(g.analysis.v >= 3)).length;
+  const c = st._cnt || {};
+  const parts = [`по ${st._used || 0} разобранным партиям`];
+  if (st._used) parts.push(`развилок: агрессия ${c.aggr || 0}, давление ${c.press || 0}, упрощение ${c.simpl || 0}, жадность ${c.greed || 0}, упорство ${c.stub || 0}; ходов для риска ${c.risk || 0}`);
+  let t = `5 — как типичный игрок твоего рейтинга. Стиль ${parts.join('; ')}. «—» — пока мало данных.`;
+  if (st._tech != null) t += ` Размены при перевесе: ${st._tech}% (типично ${st._techE}%).`;
+  if (old) t += ` ${old} партий разобраны старой версией — нажми «Разобрать новые», чтобы они попали в стиль.`;
+  return t;
 }
 function renderStyle(games) {
   const an = games.filter(g => g.analysis);
@@ -1072,7 +1200,7 @@ function renderStyle(games) {
       <small>${accs.length ? `по ${accs.length} разобранн${accs.length === 1 ? 'ой партии' : 'ым партиям'}` : 'нет разобранных партий'}</small></div>
     ${lengthLine(games)}
     <h3>Стиль</h3>${traitBars(st)}
-    <p class="note">${near ? `Ближе всего по стилю: <b>${near.name}</b>. ` : ''}«—» — пока мало данных. Риск считается только по разобранным партиям.</p>
+    <p class="note">${styleNote(st, games)}${near ? ` Ближе всего по стилю: <b>${near.name}</b>.` : ''}</p>
   </div>`;
 }
 
@@ -1137,7 +1265,7 @@ $('ccSync').onclick = () => ccSync(true);
 
 // ================= Разобрать новые =================
 const batch = { running: false, stop: false };
-function batchTodo() { return profileGames.filter(g => !(g.analysis && g.analysis.v === 2)); }
+function batchTodo() { return profileGames.filter(g => !(g.analysis && g.analysis.v >= ANALYSIS_V)); }
 function renderBatch() {
   const n = batchTodo().length;
   $('batchBox').classList.toggle('hidden', !n && !batch.running);
