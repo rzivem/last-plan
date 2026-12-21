@@ -5,11 +5,34 @@ const $ = id => document.getElementById(id);
 const rnd = Math.random;
 
 // ================= Конфигурация =================
-// Эло — по шкале Maia (рейтинг людей на Lichess).
-const LEVELS = [700, 900, 1100, 1300, 1500, 1700, 1900].map(elo => ({
-  id: 'lvl' + elo, name: `Maia ${elo}`, elo, profile: 'plain',
-  // как часто бот «замечает» собственный зевок (проверка Stockfish)
-  guard: { 700: .15, 900: .3, 1100: .45, 1300: .55, 1500: .65, 1700: .75, 1900: .85 }[elo],
+// Уровни — в рейтинге Chess.com (рапид). Maia обучена на блице Lichess, поэтому
+// рейтинг переводится через опорные точки ChessGoals (июль 2026): игроки с рейтингом
+// на обоих сайтах, Chess.com рапид → Lichess блиц. Ниже 820 — линейное продолжение.
+const CC2MAIA = [[500, 850], [700, 1000], [820, 1090], [910, 1160], [1005, 1225], [1095, 1290], [1185, 1360],
+  [1280, 1425], [1370, 1490], [1420, 1555], [1580, 1685], [1730, 1820], [1870, 1950]];
+function maiaElo(cc) {
+  const a = CC2MAIA;
+  if (cc <= a[0][0]) return a[0][1];
+  for (let i = 1; i < a.length; i++) if (cc <= a[i][0]) {
+    const [x0, y0] = a[i - 1], [x1, y1] = a[i];
+    return Math.round(y0 + (y1 - y0) * (cc - x0) / (x1 - x0));
+  }
+  return a[a.length - 1][1];
+}
+// Как часто бот «замечает» собственный зевок (проверка Stockfish). Внизу почти не замечает:
+// Maia и так играет на низких уровнях сильнее людей своего рейтинга.
+const GUARD = [[500, .05], [700, .15], [900, .3], [1100, .42], [1300, .52], [1500, .62], [1650, .7], [1800, .78]];
+function guardFor(cc) {
+  if (cc <= GUARD[0][0]) return GUARD[0][1];
+  for (let i = 1; i < GUARD.length; i++) if (cc <= GUARD[i][0]) {
+    const [x0, y0] = GUARD[i - 1], [x1, y1] = GUARD[i];
+    return y0 + (y1 - y0) * (cc - x0) / (x1 - x0);
+  }
+  return GUARD[GUARD.length - 1][1];
+}
+const CC_LEVELS = [500, 700, 900, 1100, 1300, 1500, 1650, 1800];
+const LEVELS = CC_LEVELS.map(elo => ({
+  id: 'lvl' + elo, name: `Maia ${elo}`, elo, maia: maiaElo(elo), profile: 'plain', guard: guardFor(elo),
 }));
 
 // Характеристики 1–10 (5 — нейтрально). Из них считаются веса бота.
@@ -52,10 +75,10 @@ function weightsFrom(st, T) {
 }
 const PROFILES = { plain: { T: 1.0 } };
 for (const [k, d] of Object.entries(CHAR_DEF)) PROFILES[k] = { ...d, ...weightsFrom(d.st, d.T) };
-const CHAR_GUARD = { 1300: .55, 1700: .75 };
+const CHAR_LEVELS = [700, 1100, 1500];
 const CHARACTERS = Object.entries(PROFILES).filter(([k]) => k !== 'plain').flatMap(([k, p]) =>
-  [1300, 1700].map(elo => ({ id: k + elo, name: `${p.name} ${elo}`, elo, profile: k, guard: CHAR_GUARD[elo] })));
-const CUSTOMS = LEVELS.map(l => ({ id: 'custom' + l.elo, name: `Свой бот ${l.elo}`, elo: l.elo, profile: 'custom', guard: l.guard }));
+  CHAR_LEVELS.map(elo => ({ id: k + elo, name: `${p.name} ${elo}`, elo, maia: maiaElo(elo), profile: k, guard: guardFor(elo) })));
+const CUSTOMS = LEVELS.map(l => ({ id: 'custom' + l.elo, name: `Свой бот ${l.elo}`, elo: l.elo, maia: l.maia, profile: 'custom', guard: l.guard }));
 const OPPONENTS = [...LEVELS, ...CHARACTERS, ...CUSTOMS];
 
 const CLOCKS = [
@@ -71,9 +94,9 @@ const CLOCKS = [
 ];
 
 // ================= Сохранённый выбор =================
-const cfg = Object.assign({ opp: 'lvl1100', clock: '10+0', color: 'random', evalBar: true, nick: 'Игрок', theme: 'classic' },
+const cfg = Object.assign({ opp: 'lvl700', clock: '10+0', color: 'random', evalBar: true, nick: 'Игрок', theme: 'classic' },
   JSON.parse(localStorage.getItem('chessCfg2') || '{}'));
-if (!OPPONENTS.find(o => o.id === cfg.opp)) cfg.opp = 'lvl1100';
+if (!OPPONENTS.find(o => o.id === cfg.opp)) cfg.opp = 'lvl700';
 if (!CLOCKS.find(c => c.label === cfg.clock)) cfg.clock = '10+0';
 const MID_ST = { aggr: 5, risk: 5, press: 5, simpl: 5, greed: 5, stub: 5 };
 cfg.custom = Object.assign({ ...MID_ST }, cfg.custom || {});
@@ -121,7 +144,7 @@ function traitBars(st, extra) {
 function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id)); }
 const BOTS = [
   { k: 'plain', name: 'Maia', title: 'Человеческий бот',
-    desc: 'Нейросеть, обученная на партиях живых людей: играет и ошибается как человек своего рейтинга. Все характеристики ровно на 5 — точка отсчёта для остальных ботов и для твоего стиля.',
+    desc: 'Нейросеть, обученная на партиях живых людей: играет и ошибается как человек своего рейтинга. Уровни — в рейтинге Chess.com (рапид). Все характеристики ровно на 5 — точка отсчёта для остальных ботов и для твоего стиля.',
     st: MID_ST, list: LEVELS },
   ...Object.keys(CHAR_DEF).map(k => [k, PROFILES[k]]).map(([k, p]) =>
     ({ k, name: p.name, title: p.title, desc: p.desc, st: p.st, list: CHARACTERS.filter(c => c.profile === k) })),
@@ -277,13 +300,13 @@ async function botMove() {
 
   // 1) Maia: распределение «человеческих» ходов для заданного эло
   const priorMoves = chess.history({ verbose: true }).map(m => m.from + m.to + (m.promotion || ''));
-  const [res] = await maia.predictBatch([{ fen, selfElo: o.elo, oppoElo: o.elo, priorMoves: priorMoves.slice(-8).length ? priorMoves : undefined }], { topK: 0 });
+  const [res] = await maia.predictBatch([{ fen, selfElo: o.maia, oppoElo: o.maia, priorMoves: priorMoves.slice(-8).length ? priorMoves : undefined }], { topK: 0 });
   let cands = [...res.moves.entries()].sort((a, b) => b[1] - a[1]);
   let cum = 0, top = [];
   for (const [u, p] of cands) { top.push({ uci: u, p }); cum += p; if ((cum > .97 && top.length >= 2) || top.length >= 8) break; }
 
   // 2) Stockfish оценивает кандидатов
-  const depth = o.elo >= 1500 ? 10 : 8;
+  const depth = o.maia >= 1500 ? 10 : 8;
   const scores = await scoreMoves(fen, top.map(t => t.uci), depth);
   const best = Math.max(...top.map(t => scores.get(t.uci) ?? -99999));
   const bestW = winP(best);
