@@ -236,3 +236,8 @@ h1.brand{letter-spacing:.04em}
 .selrow span{display:flex;flex-direction:column;font-size:14px}
 .selrow small{font-size:11px;color:#8b919a}
 .selrow select{background:#1b1d22;color:#e6e6e6;border:1px solid #2a2d34;border-radius:8px;padding:6px 8px;font-size:13px}
+
+.drawbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+.chipbtn{background:#1b1d22;color:#cfd3d8;border:1px solid #2a2d34;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer}
+.chipbtn.on{background:#2f4a24;border-color:#6fa84a;color:#dff0d2}
+.brushes{display:inline-flex;gap:6px}

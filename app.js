@@ -570,6 +570,7 @@ async function openProfile(fromSync) {
   $('nick').value = cfg.nick; $('setEval').checked = cfg.evalBar; $('setDepth').value = cfg.depth || 'normal'; renderThemes();
   show('profile');
   try { profileGames = (await DB.all()).sort((a, b) => b.date - a.date); } catch (e) { profileGames = []; }
+  for (const g of profileGames) ensureAcc(g);
   const n = profileGames.length, cnt = r => profileGames.filter(g => g.result === r).length;
   $('playerStyle').innerHTML = '<div class="rv-card style"><p class="note">Считаю стиль…</p></div>';
   await new Promise(r => setTimeout(r, 30));
@@ -682,7 +683,52 @@ $('wipeBtn').onclick = async () => {
 };
 
 // ================= Разбор партии =================
-const wpc = cp => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+// Шансы на победу, %, из оценки движка. Оценка обрезается ±1000: разница между +12 и +25 на точность не влияет.
+const wpc = cp => { const c = Math.max(-1000, Math.min(1000, cp)); return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * c)) - 1); };
+// Точность хода: сколько шансов потеряно этим ходом
+const accOfDrop = d => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * Math.max(0, d)) + 1 - 3.1669));
+const ACC_V = 2;
+// Итоговая точность стороны: среднее двух средних — взвешенного по «напряжённости» позиции
+// и гармонического (оно наказывает за грубые ошибки). Так считают Lichess и Chess.com; простое
+// среднее завышает точность, потому что сотня спокойных ходов перекрывает один зевок.
+function sideAccuracy(winPct, accs) {
+  if (!accs.length) return 0;
+  const n = Math.max(2, Math.min(8, Math.round(winPct.length / 10)));
+  const sd = a => { const m = a.reduce((x, y) => x + y, 0) / a.length; return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length); };
+  const wins = [];
+  for (let i = 0; i + n <= winPct.length; i++) wins.push(winPct.slice(i, i + n));
+  while (wins.length && wins.length < accs.length) wins.unshift(wins[0]);
+  let ws = 0, wsum = 0, hs = 0;
+  accs.forEach((a, i) => {
+    const w = wins.length ? Math.max(.5, Math.min(12, sd(wins[Math.min(i, wins.length - 1)]))) : 1;
+    ws += a * w; wsum += w; hs += 1 / Math.max(.5, a);
+  });
+  const weighted = wsum ? ws / wsum : 0, harmonic = accs.length / hs;
+  return Math.max(0, Math.min(100, (weighted + harmonic) / 2));
+}
+// Пересчёт точности по уже сохранённым оценкам — без повторного разбора движком
+function computeAcc(whiteCp, phase, plies) {
+  const accM = [], winW = whiteCp.map(wpc);
+  for (let i = 0; i < plies; i++) {
+    const sign = i % 2 === 0 ? 1 : -1;
+    accM.push(accOfDrop(wpc(sign * whiteCp[i]) - wpc(sign * whiteCp[i + 1])));
+  }
+  const pick = (s, f) => accM.filter((_, i) => (i % 2 === 0) === (s === 'w') && (!f || phase[i] === f));
+  const wins = s => winW.filter((_, i) => (i % 2 === 0) === (s === 'w')).map(v => s === 'w' ? v : 100 - v);
+  const acc = { w: sideAccuracy(wins('w'), pick('w')), b: sideAccuracy(wins('b'), pick('b')) };
+  const ph = {};
+  for (const s of ['w', 'b']) for (const f of ['open', 'mid', 'end']) {
+    const a = pick(s, f); ph[s + f] = a.length ? sideAccuracy(wins(s), a) : null;
+  }
+  return { accM, acc, ph, accV: ACC_V };
+}
+function ensureAcc(g) {
+  const a = g.analysis;
+  if (!a || !a.whiteCp || a.accV === ACC_V) return false;
+  Object.assign(a, computeAcc(a.whiteCp, a.phase || [], g.moves.length));
+  if (g.id !== undefined) DB.put(g).catch(() => {});
+  return true;
+}
 const CLS = {
   brilliant: { g: '!!', name: 'Блестящий' }, great: { g: '!', name: 'Лучший' }, good: { g: '✓', name: 'Хороший' },
   mistake: { g: '?', name: 'Ошибка' }, blunder: { g: '??', name: 'Зевок' },
@@ -771,7 +817,7 @@ async function analyzeGame(g, onProg) {
     gap.push(r.cp2 == null ? 0 : Math.max(0, wpc(r.cp) - wpc(r.cp2)));
     onProg(i + 1, fens.length);
   }
-  const cls = [], accM = [], phase = [];
+  const cls = [], phase = [];
   for (let i = 0; i < g.moves.length; i++) {
     const white = i % 2 === 0, sign = white ? 1 : -1;
     const before = wpc(sign * whiteCp[i]), after = wpc(sign * whiteCp[i + 1]);
@@ -784,17 +830,12 @@ async function analyzeGame(g, onProg) {
     // «Лучший»: сыгран ход движка, и он единственный — второй по силе ход заметно хуже
     else if (legal > 1 && drop <= 2 && g.moves[i] === best[i] && gap[i] >= 10 && before < 95) k = 'great';
     cls.push(k);
-    accM.push(Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * drop) - 3.1669)));
     phase.push(phaseOf(fens[i], i));
   }
-  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
-  const side = s => accM.filter((_, i) => (i % 2 === 0) === (s === 'w'));
-  const ph = {};
-  for (const s of ['w', 'b']) for (const f of ['open', 'mid', 'end'])
-    ph[s + f] = avg(accM.filter((_, i) => (i % 2 === 0) === (s === 'w') && phase[i] === f));
+  const { accM, acc, ph } = computeAcc(whiteCp, phase, g.moves.length);
   const mp = await maiaProbs(g, fens, mpv, job);
   if (job !== rvJob) return null;
-  return { v: 3, fens, whiteCp, best, gap, mpv, mp, cls, accM, phase, acc: { w: avg(side('w')) ?? 0, b: avg(side('b')) ?? 0 }, ph };
+  return { v: 3, accV: ACC_V, fens, whiteCp, best, gap, mpv, mp, cls, accM, phase, acc, ph };
 }
 
 let rv = null, rcg = null;
@@ -810,6 +851,8 @@ async function openReview(g, back) {
   rcg.set({ orientation: g.color });
   $('rvEval').classList.toggle('flip', g.color === 'black');
   $('rvSummary').innerHTML = ''; $('rvMoves').innerHTML = ''; $('rvInfo').textContent = '';
+  ensureAcc(g);
+  rvNotes.shapes = (g.notes && g.notes.shapes) || []; rvNotes.brush = (g.notes && g.notes.brush) || 'green'; renderArrowBar();
   if (g.analysis?.v >= 2) {
     rv.a = rebuild(g);
   } else {
@@ -827,7 +870,7 @@ async function openReview(g, back) {
   renderSummary(); renderRvMoves(); goto(rv.cur);
 }
 function storeAnalysis(g, a) {
-  g.analysis = { v: a.v || 2, whiteCp: a.whiteCp, best: a.best, gap: a.gap, mpv: a.mpv, mp: a.mp, cls: a.cls, accM: a.accM, phase: a.phase, acc: a.acc, ph: a.ph };
+  g.analysis = { v: a.v || 2, accV: a.accV, whiteCp: a.whiteCp, best: a.best, gap: a.gap, mpv: a.mpv, mp: a.mp, cls: a.cls, accM: a.accM, phase: a.phase, acc: a.acc, ph: a.ph };
   delete g.sc;
   try { gameStyleCounts(g); } catch (e) { console.warn('style', e); }
   if (g.id !== undefined) DB.put(g).catch(console.error);
@@ -876,6 +919,42 @@ function renderRvMoves() {
 function uciToSan(fen, u) {
   try { return new Chess(fen).move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san; } catch { return u; }
 }
+// ================= Заметки на доске: стрелки =================
+const rvNotes = { shapes: [], brush: 'green', mode: false, from: null };
+function rvUserShapes() { return rvNotes.shapes.slice(); }
+function renderArrowBar() {
+  const b = $('arrowMode'); if (b) b.classList.toggle('on', rvNotes.mode);
+  document.querySelectorAll('.brushes .chipbtn').forEach(x => x.classList.toggle('on', x.dataset.brush === rvNotes.brush));
+}
+$('arrowMode').onclick = () => { rvNotes.mode = !rvNotes.mode; rvNotes.from = null; renderArrowBar(); };
+$('arrowClear').onclick = () => { rvNotes.shapes = []; rvNotes.from = null; saveNotes(); goto(rv.cur); };
+document.querySelectorAll('.brushes .chipbtn').forEach(b => b.onclick = () => { rvNotes.brush = b.dataset.brush; renderArrowBar(); });
+function saveNotes() {
+  const g = rv?.g; if (!g || g.id === undefined) return;
+  g.notes = { shapes: rvNotes.shapes, brush: rvNotes.brush };
+  DB.put(g).catch(() => {});
+}
+function boardKey(ev) {
+  const el = $('rboard');
+  const r = el.getBoundingClientRect();
+  const x = ev.clientX - r.left, y = ev.clientY - r.top;
+  if (x < 0 || y < 0 || x > r.width || y > r.height) return null;
+  const flip = rcg.getState().orientation === 'black';
+  const file = Math.floor(x / r.width * 8), rank = Math.floor(y / r.height * 8);
+  const f = flip ? 7 - file : file, rk = flip ? rank : 7 - rank;
+  return 'abcdefgh'[f] + (rk + 1);
+}
+$('rboard').addEventListener('pointerdown', ev => {
+  if (!rvNotes.mode || !rv?.a) return;
+  const k = boardKey(ev); if (!k) return;
+  if (!rvNotes.from) { rvNotes.from = k; goto(rv.cur); return; }
+  if (rvNotes.from !== k) {
+    rvNotes.shapes = rvNotes.shapes.filter(x => !(x.orig === rvNotes.from && x.dest === k));
+    rvNotes.shapes.push({ orig: rvNotes.from, dest: k, brush: rvNotes.brush });
+    saveNotes();
+  }
+  rvNotes.from = null; goto(rv.cur);
+});
 function goto(p) {
   const { g, a } = rv; p = Math.max(0, Math.min(g.moves.length, p)); rv.cur = p;
   const u = p > 0 ? g.moves[p - 1] : null;
@@ -892,7 +971,7 @@ function goto(p) {
   }
   rcg.set({ fen: a.fens[p], lastMove: u ? [u.slice(0, 2), u.slice(2, 4)] : undefined,
     check: new Chess(a.fens[p]).inCheck() ? (a.fens[p].split(' ')[1] === 'w' ? 'white' : 'black') : false });
-  rcg.setAutoShapes(shapes);
+  rcg.setAutoShapes(shapes.concat(rvUserShapes()));
   $('rvInfo').innerHTML = info;
   const cp = a.whiteCp[p], bar = $('rvEval');
   bar.querySelector('.fill').style.height = wpc(cp) + '%';
