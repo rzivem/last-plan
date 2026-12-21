@@ -567,7 +567,7 @@ let profileGames = [];
 async function openProfile(fromSync) {
   $('ccNick').value = cfg.ccNick || '';
   if (!fromSync) setTimeout(() => ccSync(false), 0);
-  $('nick').value = cfg.nick; $('setEval').checked = cfg.evalBar; renderThemes();
+  $('nick').value = cfg.nick; $('setEval').checked = cfg.evalBar; $('setDepth').value = cfg.depth || 'normal'; renderThemes();
   show('profile');
   try { profileGames = (await DB.all()).sort((a, b) => b.date - a.date); } catch (e) { profileGames = []; }
   const n = profileGames.length, cnt = r => profileGames.filter(g => g.result === r).length;
@@ -590,6 +590,7 @@ $('openProfile').onclick = openProfile;
 $('closeProfile').onclick = () => { renderMenuNick(); show('menu'); };
 $('nick').onchange = () => { cfg.nick = $('nick').value.trim().slice(0, 20) || 'Игрок'; $('nick').value = cfg.nick; save(); renderMenuNick(); };
 $('setEval').onchange = () => { cfg.evalBar = $('setEval').checked; save(); };
+$('setDepth').onchange = () => { cfg.depth = $('setDepth').value; save(); };
 const THEMES = [
   { id: 'classic', name: 'Классика', light: '#f0d9b5', dark: '#b58863' },
   { id: 'gray', name: 'Графит', light: '#9c9c9c', dark: '#727271' },
@@ -689,7 +690,7 @@ const CLS = {
 let rvJob = 0;
 async function evalPos(fen, job) {
   const lines = {}; let bm = null;
-  await sfRun('review', ['setoption name MultiPV value 5', 'position fen ' + fen, 'go depth 14 movetime 1000'], l => {
+  await sfRun('review', ['setoption name MultiPV value 5', 'position fen ' + fen, `go depth ${DEPTHS[cfg.depth || 'normal'].d} movetime ${DEPTHS[cfg.depth || 'normal'].t}`], l => {
     if (job !== rvJob) return;
     if (l.startsWith('info') && l.includes(' score ') && !l.includes('bound')) {
       const m = l.match(/score (cp|mate) (-?\d+)/), pv = l.match(/ pv (\S+)/), mp = l.match(/ multipv (\d+)/);
@@ -724,6 +725,7 @@ function phaseOf(fen, ply) {
 }
 
 const ANALYSIS_V = 3;
+const DEPTHS = { fast: { d: 12, t: 500, name: 'Быстрая' }, normal: { d: 14, t: 1000, name: 'Обычная' }, deep: { d: 18, t: 2500, name: 'Глубокая' } };
 // Рейтинг стороны для Maia: Chess.com-рейтинг из партии, у ботов — их уровень.
 function sideMaiaElo(g, side) {
   const e = g.elo && g.elo[side];

@@ -51,6 +51,8 @@
   </div>
   <div id="tab-settings" class="hidden">
     <label class="toggle"><span>Шкала оценки над доской</span><input type="checkbox" id="setEval"/><i></i></label>
+    <label class="selrow"><span>Глубина разбора<small>глубже — точнее, но дольше</small></span>
+      <select id="setDepth"><option value="fast">Быстрая · ~0,5 с/ход</option><option value="normal">Обычная · ~1 с/ход</option><option value="deep">Глубокая · ~2,5 с/ход</option></select></label>
     <h2>Тема доски</h2>
     <div id="themes" class="themes"></div>
     <button id="exportBtn" class="ghost">⬇ Экспорт истории и профиля</button>
