@@ -274,6 +274,14 @@ function setEval(e) {
 // ================= Выбор хода ботом =================
 const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const posKey = fen => fen.split(' ').slice(0, 4).join(' ');
+// Дебютная база: позиции из открытого справочника дебютов Lichess (CC0), хранятся как хэши «расстановка + очередь хода»
+let BOOK = null, bookP = null;
+const bookHash = fen => { const s = fen.split(' ').slice(0, 2).join(' '); let x = 2166136261 >>> 0; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619) >>> 0; } return x.toString(36); };
+function bookReady() {
+  if (!bookP) bookP = fetch('book.json').then(r => r.json()).then(d => { BOOK = new Set(d.p.split(',')); return BOOK; }).catch(e => { console.warn('book', e); bookP = null; return null; });
+  return bookP;
+}
+bookReady();
 
 function features(fen, uci, seen) {
   const c = new Chess(fen);
@@ -687,7 +695,22 @@ $('wipeBtn').onclick = async () => {
 const wpc = cp => { const c = Math.max(-1000, Math.min(1000, cp)); return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * c)) - 1); };
 // Точность хода: сколько шансов потеряно этим ходом
 const accOfDrop = d => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * Math.max(0, d)) + 1 - 3.1669));
-const ACC_V = 2;
+const ACC_V = 3;
+// Потеря шансов (в % на победу) каждым ходом, с точки зрения походившего.
+// Если сыгранный ход есть среди 5 линий движка в позиции до хода — берём его оценку из ТОГО ЖЕ расчёта:
+// два расчёта разных позиций слегка расходятся, и хороший ход иначе выглядит хуже, чем он есть.
+function moveLosses(moves, whiteCp, mpv) {
+  const out = [];
+  for (let i = 0; i < moves.length; i++) {
+    const sign = i % 2 === 0 ? 1 : -1;
+    const before = wpc(sign * whiteCp[i]);
+    let after = wpc(sign * whiteCp[i + 1]);
+    const line = mpv && mpv[i] && mpv[i].find(x => x[0] === moves[i]);
+    if (line) after = wpc(line[1]);
+    out.push({ before, after, loss: Math.max(0, before - after) });
+  }
+  return out;
+}
 // Итоговая точность стороны: среднее двух средних — взвешенного по «напряжённости» позиции
 // и гармонического (оно наказывает за грубые ошибки). Так считают Lichess и Chess.com; простое
 // среднее завышает точность, потому что сотня спокойных ходов перекрывает один зевок.
@@ -707,32 +730,75 @@ function sideAccuracy(winPct, accs) {
   return Math.max(0, Math.min(100, (weighted + harmonic) / 2));
 }
 // Пересчёт точности по уже сохранённым оценкам — без повторного разбора движком
-const CLS_V = 2;
-// Категории ходов. «Хороший» — только ход из двух лучших у движка почти без потерь (≤1%) в живой позиции,
-// где был выбор. Обычные ходы без ошибки остаются без значка (null).
-function classifyMoves(moves, fens, whiteCp, best, gap, mpv) {
-  const cls = [];
+const CLS_V = 3;
+// Жертва по схеме MoveLens: после хода смотрим каждую свою фигуру (кроме короля), которую соперник может взять.
+// Незащищённая — рискуем всей стоимостью; защищённая — стоимостью минус самый дешёвый берущий.
+// Вычитаем то, что ход взял сам (размен ферзей — не жертва). Жертва = риск ≥ 2 пешек.
+function sacrificeValue(fenBefore, uci) {
+  const c = new Chess(fenBefore);
+  let m; try { m = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }); } catch { return 0; }
+  if (!m || m.promotion) return 0;
+  const enemy = c.turn(), me = enemy === 'w' ? 'b' : 'w';
+  let risk = 0;
+  for (const row of c.board()) for (const p of row) {
+    if (!p || p.color !== me || p.type === 'k') continue;
+    const att = c.attackers(p.square, enemy); if (!att.length) continue;
+    const v = VAL[p.type];
+    const minAtt = Math.min(...att.map(s => { const q = c.get(s); return q.type === 'k' ? 100 : VAL[q.type]; }));
+    const defended = c.attackers(p.square, me).length > 0;
+    const r = defended ? (minAtt === 100 ? 0 : Math.max(0, v - minAtt)) : (minAtt === 100 ? v : v);
+    risk = Math.max(risk, r);
+  }
+  return risk - (m.captured ? VAL[m.captured] : 0);
+}
+// Категории ходов (по образцу открытого MoveLens / Chess.com). Порядок проверок важен:
+// дебютный → вынужденный → потеря < 1%: блестящий / лучший(мат) / сильный (единственный) / лучший
+// → иначе по потере: отличный < 2, хороший < 5, неточность < 10, ошибка < 20, зевок ≥ 20
+// → упущенная возможность: соперник только что ошибся, ты потерял ≥ 10%, но позиция не проиграна (> 30%).
+function classifyMoves(moves, fens, whiteCp, best, gap, mpv, L) {
+  L = L || moveLosses(moves, whiteCp, mpv);
+  const cls = []; let inBook = !!BOOK;
   for (let i = 0; i < moves.length; i++) {
-    const sign = i % 2 === 0 ? 1 : -1;
-    const before = wpc(sign * whiteCp[i]), after = wpc(sign * whiteCp[i + 1]);
-    const drop = Math.max(0, before - after);
-    const legal = new Chess(fens[i]).moves().length;
-    const top = (mpv && mpv[i] || []).slice(0, 2).map(x => x[0]);
-    const inTop = moves[i] === best[i] || top.includes(moves[i]);
-    let k = null;
-    if (drop >= 20 && after < 90) k = 'blunder';
-    else if (drop >= 10 && after < 90) k = 'mistake';
-    else if (drop <= 2 && legal > 1 && after >= 50 && before < 95 && isSacrifice(fens[i], moves[i])) k = 'brilliant';
-    // «Лучший»: сыгран ход движка, и он единственный — второй по силе ход заметно хуже
-    else if (legal > 1 && drop <= 2 && moves[i] === best[i] && gap[i] >= 10 && before < 95) k = 'great';
-    else if (legal > 2 && drop <= 1 && inTop && before > 10 && before < 90 && i >= 8) k = 'good';
+    const { before, after, loss } = L[i];
+    const c = new Chess(fens[i]);
+    const legal = c.moves({ verbose: true });
+    const played = legal.find(m => m.from + m.to + (m.promotion || '') === moves[i]);
+    let k;
+    if (inBook && BOOK.has(bookHash(fens[i + 1]))) k = 'book';
+    else {
+      inBook = false;
+      if (legal.length === 1) k = 'forced';
+      else if (loss < 1) {
+        const second = mpv && mpv[i] && mpv[i][1];
+        const prev = i > 0 ? moves[i - 1] : null;
+        const recapture = played && played.captured && prev && prev.slice(2, 4) === played.to;
+        if (before < 97 && after >= 48 && sacrificeValue(fens[i], moves[i]) >= 2) k = 'brilliant';
+        else if (played && played.san.includes('#')) k = 'best';
+        else if (second && gap[i] >= 10 && wpc(second[1]) < 90 && !recapture && !c.inCheck()) k = 'great';
+        else k = 'best';
+      }
+      else if (loss < 2) k = 'excellent';
+      else if (loss < 5) k = 'good';
+      else if (loss < 10) k = 'inaccuracy';
+      else if (loss < 20) k = 'mistake';
+      else k = 'blunder';
+      const pk = cls[i - 1];
+      if ((k === 'mistake' || k === 'blunder') && (pk === 'mistake' || pk === 'blunder') && after > 30) k = 'miss';
+    }
     cls.push(k);
   }
   return cls;
 }
-function computeAcc(whiteCp, phase, plies) {
+// Ключевые моменты: 3 хода с самым большим перепадом шансов (≥ 10%)
+function keyMoments(L) {
+  return L.map((x, i) => ({ i, loss: x.loss })).filter(x => x.loss >= 10).sort((a, b) => b.loss - a.loss).slice(0, 3).map(x => x.i).sort((a, b) => a - b);
+}
+// Ряд для графика: шансы белых, % — по позиции до каждого хода и после последнего
+const winSeries = whiteCp => whiteCp.map(wpc);
+function computeAcc(whiteCp, phase, plies, L) {
   const accM = [], winW = whiteCp.map(wpc);
   for (let i = 0; i < plies; i++) {
+    if (L) { accM.push(accOfDrop(L[i].loss)); continue; }
     const sign = i % 2 === 0 ? 1 : -1;
     accM.push(accOfDrop(wpc(sign * whiteCp[i]) - wpc(sign * whiteCp[i + 1])));
   }
@@ -748,11 +814,12 @@ function computeAcc(whiteCp, phase, plies) {
 function ensureAcc(g) {
   const a = g.analysis;
   if (!a || !a.whiteCp || (a.accV === ACC_V && a.clsV === CLS_V)) return false;
-  if (a.accV !== ACC_V) Object.assign(a, computeAcc(a.whiteCp, a.phase || [], g.moves.length));
-  if (a.clsV !== CLS_V && a.best && a.gap) {
+  const L = moveLosses(g.moves, a.whiteCp, a.mpv);
+  if (a.accV !== ACC_V) Object.assign(a, computeAcc(a.whiteCp, a.phase || [], g.moves.length, L));
+  if (a.clsV !== CLS_V && a.best && a.gap && BOOK) {
     const c = new Chess(); const fens = [c.fen()];
     for (const u of g.moves) { c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); fens.push(c.fen()); }
-    a.cls = classifyMoves(g.moves, fens, a.whiteCp, a.best, a.gap, a.mpv);
+    a.cls = classifyMoves(g.moves, fens, a.whiteCp, a.best, a.gap, a.mpv, L);
     a.clsV = CLS_V;
   }
   if (g.id !== undefined) DB.put(g).catch(() => {});
@@ -764,9 +831,15 @@ function styleMarks(g) {
   try { const sc = gameStyleCounts(g); return sc ? sc.me.marks || {} : {}; } catch (e) { return {}; }
 }
 const CLS = {
-  brilliant: { g: '!!', name: 'Блестящий' }, great: { g: '!', name: 'Лучший' }, good: { g: '✓', name: 'Хороший' },
-  mistake: { g: '?', name: 'Ошибка' }, blunder: { g: '??', name: 'Зевок' },
+  brilliant: { g: '!!', name: 'Блестящий' }, great: { g: '!', name: 'Сильный' }, best: { g: '✓', name: 'Лучший' },
+  excellent: { g: '👍', name: 'Отличный' }, good: { g: '✓', name: 'Хороший' },
+  book: { g: '📖', name: 'Дебютный' }, forced: { g: '→', name: 'Вынужденный' },
+  inaccuracy: { g: '?!', name: 'Неточность' }, mistake: { g: '?', name: 'Ошибка' }, miss: { g: '✗', name: 'Упущенная возможность' },
+  blunder: { g: '??', name: 'Зевок' },
 };
+// В списке ходов и на доске не показываем: отличный, хороший, дебютный, вынужденный (видны только в сводке)
+const CLS_HIDE = new Set(['excellent', 'good', 'book', 'forced']);
+const clsShown = k => k && CLS[k] && !CLS_HIDE.has(k);
 let rvJob = 0;
 async function evalPos(fen, job) {
   const lines = {}; let bm = null;
@@ -853,11 +926,13 @@ async function analyzeGame(g, onProg) {
   }
   const phase = [];
   for (let i = 0; i < g.moves.length; i++) phase.push(phaseOf(fens[i], i));
-  const cls = classifyMoves(g.moves, fens, whiteCp, best, gap, mpv);
-  const { accM, acc, ph } = computeAcc(whiteCp, phase, g.moves.length);
+  await bookReady();
+  const L = moveLosses(g.moves, whiteCp, mpv);
+  const cls = classifyMoves(g.moves, fens, whiteCp, best, gap, mpv, L);
+  const { accM, acc, ph } = computeAcc(whiteCp, phase, g.moves.length, L);
   const mp = await maiaProbs(g, fens, mpv, job);
   if (job !== rvJob) return null;
-  return { v: 3, accV: ACC_V, clsV: CLS_V, fens, whiteCp, best, gap, mpv, mp, cls, accM, phase, acc, ph };
+  return { v: 3, accV: ACC_V, clsV: BOOK ? CLS_V : 0, fens, whiteCp, best, gap, mpv, mp, cls, accM, phase, acc, ph };
 }
 
 let rv = null, rcg = null;
@@ -873,7 +948,7 @@ async function openReview(g, back) {
   rcg.set({ orientation: g.color });
   $('rvEval').classList.toggle('flip', g.color === 'black');
   $('rvSummary').innerHTML = ''; $('rvMoves').innerHTML = ''; $('rvInfo').textContent = '';
-  ensureAcc(g);
+  await bookReady(); ensureAcc(g);
   rvNotes.shapes = (g.notes && g.notes.shapes) || []; rvNotes.brush = (g.notes && g.notes.brush) || 'green'; renderArrowBar();
   if (g.analysis?.v >= 2) {
     rv.a = rebuild(g);
@@ -890,7 +965,9 @@ async function openReview(g, back) {
     rv.a = a;
   }
   rv.marks = styleMarks(g);
-  renderSummary(); renderRvMoves(); goto(rv.cur);
+  rv.key = keyMoments(moveLosses(g.moves, rv.a.whiteCp, rv.a.mpv));
+  rv.series = winSeries(rv.a.whiteCp);
+  renderSummary(); renderRvMoves(); renderGraph(); goto(rv.cur);
 }
 function storeAnalysis(g, a) {
   g.analysis = { v: a.v || 2, accV: a.accV, clsV: a.clsV, whiteCp: a.whiteCp, best: a.best, gap: a.gap, mpv: a.mpv, mp: a.mp, cls: a.cls, accM: a.accM, phase: a.phase, acc: a.acc, ph: a.ph };
@@ -919,18 +996,46 @@ function starRow() {
   const meW = rv.g.color === 'white';
   return `<div class="rv-row"><span><i class="g cls-style">${STAR.g}</i>${STAR.name}</span><b>${meW ? n : ''}</b><b>${meW ? '' : n}</b></div>`;
 }
+function keyRow() {
+  const ks = rv.key || []; if (!ks.length) return '';
+  const meW = rv.g.color === 'white';
+  const cell = i => { const mine = (i % 2 === 0) === meW; return `<b class="ph"><i class="g cls-${mine ? 'blunder' : 'brilliant'}" title="${rv.g.san[i]}">${Math.ceil((i + 1) / 2)}${i % 2 ? '…' : '.'} ${rv.g.san[i]}</i></b>`; };
+  return `<h3>Ключевые моменты</h3>` + ks.map(i =>
+    `<div class="rv-row key" data-p="${i + 1}"><span>${Math.ceil((i + 1) / 2)}${i % 2 ? '…' : '.'} ${rv.g.san[i]}</span>${cell(i)}<b></b></div>`).join('');
+}
 function renderSummary() {
   const { g, a } = rv, n = names(g);
   const count = (s, k) => a.cls.filter((x, i) => x === k && (i % 2 === 0) === (s === 'w')).length;
-  const rows = Object.entries(CLS).map(([k, c]) =>
-    `<div class="rv-row"><span><i class="g cls-${k}">${c.g}</i>${c.name}</span><b>${count('w', k)}</b><b>${count('b', k)}</b></div>`).join('');
+  const rows = Object.entries(CLS).map(([k, c]) => {
+    const w = count('w', k), b = count('b', k);
+    if (!w && !b) return ''; // пустые категории не показываем
+    return `<div class="rv-row"><span><i class="g cls-${k}">${c.g}</i>${c.name}</span><b>${w}</b><b>${b}</b></div>`;
+  }).join('');
   const phs = [['open', 'Дебют'], ['mid', 'Миттельшпиль'], ['end', 'Эндшпиль']].map(([f, l]) => {
     return `<div class="rv-row"><span>${l}</span>${phCell(phaseClass(a, 'w', f))}${phCell(phaseClass(a, 'b', f))}</div>`;
   }).join('');
   $('rvSummary').innerHTML = `<div class="rv-card">
     <div class="rv-row head"><span></span><b>♔ ${n.w}</b><b>♚ ${n.b}</b></div>
     <div class="rv-row"><span>Точность</span><b><span class="accbox w">${a.acc.w.toFixed(1)}</span></b><b><span class="accbox b">${a.acc.b.toFixed(1)}</span></b></div>
-    ${rows}${starRow()}<h3>По стадиям</h3>${phs}</div>`;
+    ${rows}${starRow()}<h3>По стадиям</h3>${phs}${keyRow()}</div>`;
+}
+function renderGraph() {
+  const el = $('rvGraph'); if (!el || !rv?.series) return;
+  const W = 100, H = 34, n = rv.series.length;
+  const pts = rv.series.map((v, i) => `${(W * i / Math.max(1, n - 1)).toFixed(1)},${(H - H * v / 100).toFixed(1)}`);
+  const area = `M0,${H} L` + pts.join(' L') + ` L${W},${H} Z`;
+  const line = `M` + pts.join(' L');
+  const meW = rv.g.color === 'white';
+  const dots = (rv.key || []).map(i => `<circle cx="${(W * i / Math.max(1, n - 1)).toFixed(1)}" cy="${(H - H * rv.series[i] / 100).toFixed(1)}" r="1.6" class="km"/>`).join('');
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}" class="mid"/>
+    <path d="${area}" class="${meW ? 'wa' : 'ba'}"/><path d="${line}" class="ln"/><path d="${line}" class="ln2"/>${dots}
+    <rect class="hit" data-x="0" width="${W}" height="${H}" fill="transparent"/></svg>`;
+  el.onclick = ev => {
+    const r = el.getBoundingClientRect();
+    const t = (ev.clientX - r.left) / r.width;
+    goto(Math.max(0, Math.min(rv.g.moves.length, Math.round(t * (n - 1)))));
+  };
 }
 function renderRvMoves() {
   const { g, a } = rv; let h = '';
@@ -938,7 +1043,7 @@ function renderRvMoves() {
     h += `<span class="n">${i / 2 + 1}.</span>`;
     for (const j of [i, i + 1]) {
       if (j >= g.san.length) { h += '<span></span>'; continue; }
-      const k = a.cls[j], gl = (k ? `<i class="g cls-${k}">${CLS[k].g}</i>` : '') + (rv.marks && rv.marks[j] ? `<i class="g cls-style">${STAR.g}</i>` : '');
+      const k = a.cls[j], gl = (clsShown(k) ? `<i class="g cls-${k}">${CLS[k].g}</i>` : '') + (rv.marks && rv.marks[j] ? `<i class="g cls-style">${STAR.g}</i>` : '');
       h += `<span class="m" data-p="${j + 1}">${gl}${g.san[j]}</span>`;
     }
   }
@@ -990,11 +1095,11 @@ function goto(p) {
   let info = 'Начальная позиция';
   if (p > 0) {
     const k = a.cls[p - 1], num = Math.ceil(p / 2) + (p % 2 ? '.' : '…');
-    info = k ? `<i class="g cls-${k}">${CLS[k].g}</i> <b>${num} ${g.san[p - 1]}</b> — ${CLS[k].name.toLowerCase()}` : `<b>${num} ${g.san[p - 1]}</b>`;
+    info = k && CLS[k] ? `<i class="g cls-${k}">${CLS[k].g}</i> <b>${num} ${g.san[p - 1]}</b> — ${CLS[k].name.toLowerCase()}` : `<b>${num} ${g.san[p - 1]}</b>`;
     const sm = rv.marks && rv.marks[p - 1];
     if (sm) info += `<span class="sty"><i class="g cls-style">${STAR.g}</i>Повлиял на стиль: ${sm.map(([t, d]) => TRAIT_NAME(t) + (d > 0 ? ' ↑' : ' ↓')).join(', ')}</span>`;
     const b = a.best[p - 1];
-    if ((k === 'mistake' || k === 'blunder') && b) {
+    if ((k === 'inaccuracy' || k === 'mistake' || k === 'blunder' || k === 'miss') && b) {
       info += `<span class="best">Лучше было: ${uciToSan(a.fens[p - 1], b)}</span>`;
       shapes.push({ orig: b.slice(0, 2), dest: b.slice(2, 4), brush: 'green' });
     }
@@ -1007,9 +1112,17 @@ function goto(p) {
   bar.querySelector('.fill').style.height = wpc(cp) + '%';
   bar.querySelector('.txt').textContent = Math.abs(cp) >= 90000 ? 'M' : (Math.abs(cp) / 100).toFixed(1);
   document.querySelectorAll('#rvMoves .m').forEach(el => el.classList.toggle('cur', +el.dataset.p === p));
-  const cur = document.querySelector('#rvMoves .m.cur'); if (cur) cur.scrollIntoView({ block: 'nearest' });
+  const gr = $('rvGraph'); if (gr && rv.series) {
+    const W = 100, n = rv.series.length;
+    gr.querySelectorAll('.curdot').forEach(x => x.remove());
+    if (p > 0) { const d = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      d.setAttribute('cx', (W * p / Math.max(1, n - 1)).toFixed(1)); d.setAttribute('cy', (34 - 34 * rv.series[p] / 100).toFixed(1));
+      d.setAttribute('r', 1.8); d.setAttribute('class', 'curdot'); gr.querySelector('svg').appendChild(d); }
+  }
+  // страницу не прокручиваем: экран остаётся на доске
 }
 $('rvMoves').onclick = e => { const m = e.target.closest('.m'); if (m && rv?.a) goto(+m.dataset.p); };
+$('rvSummary').onclick = e => { const r = e.target.closest('.rv-row.key'); if (r && rv?.a) goto(+r.dataset.p); };
 document.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => {
   if (!rv?.a) return;
   const n = b.dataset.nav;
