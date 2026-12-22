@@ -816,7 +816,7 @@ function ensureAcc(g) {
   if (!a || !a.whiteCp || (a.accV === ACC_V && a.clsV === CLS_V)) return false;
   const L = moveLosses(g.moves, a.whiteCp, a.mpv);
   if (a.accV !== ACC_V) Object.assign(a, computeAcc(a.whiteCp, a.phase || [], g.moves.length, L));
-  if (a.clsV !== CLS_V && a.best && a.gap && BOOK) {
+  if (a.clsV !== CLS_V && a.best && a.gap) {
     const c = new Chess(); const fens = [c.fen()];
     for (const u of g.moves) { c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); fens.push(c.fen()); }
     a.cls = classifyMoves(g.moves, fens, a.whiteCp, a.best, a.gap, a.mpv, L);
@@ -932,7 +932,7 @@ async function analyzeGame(g, onProg) {
   const { accM, acc, ph } = computeAcc(whiteCp, phase, g.moves.length, L);
   const mp = await maiaProbs(g, fens, mpv, job);
   if (job !== rvJob) return null;
-  return { v: 3, accV: ACC_V, clsV: BOOK ? CLS_V : 0, fens, whiteCp, best, gap, mpv, mp, cls, accM, phase, acc, ph };
+  return { v: 3, accV: ACC_V, clsV: CLS_V, fens, whiteCp, best, gap, mpv, mp, cls, accM, phase, acc, ph };
 }
 
 let rv = null, rcg = null;
@@ -999,7 +999,7 @@ function starRow() {
 function keyRow() {
   const ks = rv.key || []; if (!ks.length) return '';
   const meW = rv.g.color === 'white';
-  const cell = i => { const mine = (i % 2 === 0) === meW; return `<b class="ph"><i class="g cls-${mine ? 'blunder' : 'brilliant'}" title="${rv.g.san[i]}">${Math.ceil((i + 1) / 2)}${i % 2 ? '…' : '.'} ${rv.g.san[i]}</i></b>`; };
+  const cell = i => { const mine = (i % 2 === 0) === meW; const k = rv.a.cls[i]; const ic = k && CLS[k] ? CLS[k].g : '·'; return `<b class="ph"><i class="g cls-${mine ? 'blunder' : 'brilliant'}" title="${k && CLS[k] ? CLS[k].name : ''}">${ic}</i></b>`; };
   return `<h3>Ключевые моменты</h3>` + ks.map(i =>
     `<div class="rv-row key" data-p="${i + 1}"><span>${Math.ceil((i + 1) / 2)}${i % 2 ? '…' : '.'} ${rv.g.san[i]}</span>${cell(i)}<b></b></div>`).join('');
 }
@@ -1043,8 +1043,7 @@ function renderRvMoves() {
     h += `<span class="n">${i / 2 + 1}.</span>`;
     for (const j of [i, i + 1]) {
       if (j >= g.san.length) { h += '<span></span>'; continue; }
-      const k = a.cls[j], gl = (clsShown(k) ? `<i class="g cls-${k}">${CLS[k].g}</i>` : '') + (rv.marks && rv.marks[j] ? `<i class="g cls-style">${STAR.g}</i>` : '');
-      h += `<span class="m" data-p="${j + 1}">${gl}${g.san[j]}</span>`;
+      h += `<span class="m" data-p="${j + 1}">${g.san[j]}</span>`;
     }
   }
   $('rvMoves').innerHTML = h;
