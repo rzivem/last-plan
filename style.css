@@ -89,7 +89,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .accbox.w{background:#f0f0f0;color:#15171c}.accbox.b{background:#3a3e46;color:#fff}
 .rv-card h3{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#8b919a;margin:12px 0 4px}
 .g{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;font-style:normal;font-weight:800;font-size:17px;line-height:1;letter-spacing:-1.5px;color:#fff;margin-right:6px;padding:0;flex:none;}
-.cls-brilliant{background:#1baca6}.cls-great{background:#6a92b8}.cls-good{background:#81b64c}.cls-mistake{background:#e6912c}.cls-blunder{background:#ca3431}
+.cls-brilliant{background:#1baca6}.cls-great{background:#6a92b8}.cls-good{background:#81b64c}.cls-mistake{background:#e6912c}.cls-blunder{background:#ca3431}.cls-style{background:#3b74c9;font-size:14px;letter-spacing:0}
 .ph-great{color:#81b64c}.ph-ok{color:#9ccc65}.ph-meh{color:#f0c040}.ph-bad{color:#e6912c}.ph-none{color:#5d6168}
 .rv-row .ph{font-size:16px;text-align:center}
 .evalbar2{width:16px;position:relative;background:#3b3b3b;border-radius:3px;overflow:hidden;flex:none}
@@ -241,3 +241,6 @@ h1.brand{letter-spacing:.04em}
 .chipbtn{background:#1b1d22;color:#cfd3d8;border:1px solid #2a2d34;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer}
 .chipbtn.on{background:#2f4a24;border-color:#6fa84a;color:#dff0d2}
 .brushes{display:inline-flex;gap:6px}
+
+.rvinfo .sty{display:flex;align-items:center;gap:4px;margin-top:4px;font-size:13px;color:#b9c7dc}
+.rvmoves .m .g+.g{margin-left:2px}
