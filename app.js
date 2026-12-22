@@ -831,9 +831,9 @@ function styleMarks(g) {
   try { const sc = gameStyleCounts(g); return sc ? sc.me.marks || {} : {}; } catch (e) { return {}; }
 }
 const CLS = {
-  brilliant: { g: '!!', name: 'Блестящий' }, great: { g: '!', name: 'Сильный' }, best: { g: '✓', name: 'Лучший' },
-  excellent: { g: '👍', name: 'Отличный' }, good: { g: '✓', name: 'Хороший' },
-  book: { g: '📖', name: 'Дебютный' }, forced: { g: '→', name: 'Вынужденный' },
+  brilliant: { g: '!!', name: 'Блестящий' }, great: { g: '!', name: 'Замечательный' }, best: { g: '★', name: 'Лучший' },
+  excellent: { g: '✓', name: 'Отличный' }, good: { g: '✓', name: 'Хороший' },
+  book: { g: '⌂', name: 'Теоретический' }, forced: { g: '→', name: 'Вынужденный' },
   inaccuracy: { g: '?!', name: 'Неточность' }, mistake: { g: '?', name: 'Ошибка' }, miss: { g: '✗', name: 'Упущенная возможность' },
   blunder: { g: '??', name: 'Зевок' },
 };
@@ -999,7 +999,7 @@ function starRow() {
 function keyRow() {
   const ks = rv.key || []; if (!ks.length) return '';
   const meW = rv.g.color === 'white';
-  const cell = i => { const mine = (i % 2 === 0) === meW; const k = rv.a.cls[i]; const ic = k && CLS[k] ? CLS[k].g : '·'; return `<b class="ph"><i class="g cls-${mine ? 'blunder' : 'brilliant'}" title="${k && CLS[k] ? CLS[k].name : ''}">${ic}</i></b>`; };
+  const cell = i => { const k = rv.a.cls[i]; const ic = k && CLS[k] ? CLS[k].g : '·'; return `<b class="ph"><i class="g cls-${k || 'book'}" title="${k && CLS[k] ? CLS[k].name : ''}">${ic}</i></b></b>`.replace('</b></b>','</b>'); };
   return `<h3>Ключевые моменты</h3>` + ks.map(i =>
     `<div class="rv-row key" data-p="${i + 1}"><span>${Math.ceil((i + 1) / 2)}${i % 2 ? '…' : '.'} ${rv.g.san[i]}</span>${cell(i)}<b></b></div>`).join('');
 }
