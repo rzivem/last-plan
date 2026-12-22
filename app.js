@@ -833,7 +833,7 @@ function styleMarks(g) {
 const CLS = {
   brilliant: { g: '!!', name: 'Блестящий' }, great: { g: '!', name: 'Замечательный' }, best: { g: '★', name: 'Лучший' },
   excellent: { g: '✓', name: 'Отличный' }, good: { g: '✓', name: 'Хороший' },
-  book: { g: '⌂', name: 'Теоретический' }, forced: { g: '→', name: 'Вынужденный' },
+  book: { g: '📖', name: 'Теоретический' }, forced: { g: '→', name: 'Вынужденный' },
   inaccuracy: { g: '?!', name: 'Неточность' }, mistake: { g: '?', name: 'Ошибка' }, miss: { g: '✗', name: 'Упущенная возможность' },
   blunder: { g: '??', name: 'Зевок' },
 };
@@ -1026,7 +1026,7 @@ function renderGraph() {
   const area = `M0,${H} L` + pts.join(' L') + ` L${W},${H} Z`;
   const line = `M` + pts.join(' L');
   const meW = rv.g.color === 'white';
-  const dots = (rv.key || []).map(i => `<circle cx="${(W * i / Math.max(1, n - 1)).toFixed(1)}" cy="${(H - H * rv.series[i] / 100).toFixed(1)}" r="1.6" class="km"/>`).join('');
+  const dots = (rv.key || []).map(i => `<circle cx="${(W * i / Math.max(1, n - 1)).toFixed(1)}" cy="${(H - H * rv.series[i] / 100).toFixed(1)}" r="1.1" class="km"/>`).join('');
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
     <line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}" class="mid"/>
     <path d="${area}" class="${meW ? 'wa' : 'ba'}"/><path d="${line}" class="ln"/><path d="${line}" class="ln2"/>${dots}
@@ -1116,7 +1116,7 @@ function goto(p) {
     gr.querySelectorAll('.curdot').forEach(x => x.remove());
     if (p > 0) { const d = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
       d.setAttribute('cx', (W * p / Math.max(1, n - 1)).toFixed(1)); d.setAttribute('cy', (34 - 34 * rv.series[p] / 100).toFixed(1));
-      d.setAttribute('r', 1.8); d.setAttribute('class', 'curdot'); gr.querySelector('svg').appendChild(d); }
+      d.setAttribute('r', 1.1); d.setAttribute('class', 'curdot'); gr.querySelector('svg').appendChild(d); }
   }
   // страницу не прокручиваем: экран остаётся на доске
 }
