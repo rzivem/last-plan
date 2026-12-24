@@ -1,3 +1,4 @@
+import {neutralReview} from '../neutral.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -10,14 +11,18 @@ const document={...element(),getElementById(id){if(!els.has(id))els.set(id,eleme
 const maiaStub=class {load(){return new Promise(()=>{})}};
 let workers=0;
 const src=readFileSync(new URL('../app.js',import.meta.url),'utf8').replace('const rnd = Math.random;', 'let seed=123; const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);').replace(/^import .*$/gm,'');
-const app=Function('Chess','SQUARES','Chessground','Maia3','document','localStorage','fetch','styleCache','styleComment','prepareStyle','playerTraits','alert','Worker','navigator',
- src+'\nreturn {DB,openReview,openProfile,exportData,importBackup,botMove,cfg,chess,maia,styleAxes,styleComparisons,styleMoveCard,setScores(fn){scoreMoves=fn}}')(
+const app=Function('Chess','SQUARES','Chessground','Maia3','document','localStorage','fetch','styleCache','styleComment','prepareStyle','playerTraits','alert','Worker','navigator','neutralReview',
+ src+'\nreturn {goto,neutral:()=>rv.neutral,DB,openReview,openProfile,exportData,importBackup,botMove,cfg,chess,maia,styleAxes,styleComparisons,styleMoveCard,setScores(fn){scoreMoves=fn}}')(
  Chess,SQUARES,()=>({set(){},setAutoShapes(){}}),maiaStub,document,{getItem(){},setItem(){}},async()=>({json:()=>({p:''})}),
- S.cached,S.commentInfo,S.prepare,S.playerTraits,()=>{},class{constructor(){workers++;throw Error('engine')}},{});
+ S.cached,S.commentInfo,S.prepare,S.playerTraits,()=>{},class{constructor(){workers++;throw Error('engine')}},{},neutralReview);
 test('application review, profile, JSON backup, same-batch duplicate and no engine (in-memory DB)',async()=>{
  const a=[fixture()];a[0].id=1;
  Object.assign(app.DB,{all:async()=>structuredClone(a),put:async g=>a.push({...structuredClone(g),id:1}),style:async g=>{a[0].sc=structuredClone(g.sc)}});
  await app.openReview(a[0],'profile');await app.openReview(a[0],'profile');
+ assert.ok(app.neutral().some(x=>x.id==='6.1'));
+ app.goto(0);assert.deepEqual(app.neutral(),[]);
+ app.goto(31);assert.ok(app.neutral().some(x=>x.id==='7.10'));
+ assert.ok(!('neutral' in a[0]));
  const expected=JSON.stringify(a[0].sc);assert.ok(a[0].sc.me.rows.length);
  const data=await app.exportData();assert.ok(!data.games[0].sc);
  a.length=0;data.games.push(data.games[0]);await app.importBackup(JSON.stringify(data));

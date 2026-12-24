@@ -16,7 +16,7 @@ with sync_playwright() as p:
  page.route('**/vendor/chessground.min.js',lambda r:r.fulfill(content_type='application/javascript',body='export const Chessground=()=>({set(){},setAutoShapes(){}})'))
  page.route('**/vendor/maia3/index.web.js',lambda r:r.fulfill(content_type='application/javascript',body='export class Maia3 {load(){return new Promise(()=>{})}}'))
  page.route('**/book.json',lambda r:r.fulfill(json={'p':''}))
- page.route('**/app.js*',lambda r:r.fulfill(content_type='application/javascript',body=open('app.js').read()+'\nwindow.api={DB,openProfile,openReview,exportData,importBackup,styleCache};'))
+ page.route('**/app.js*',lambda r:r.fulfill(content_type='application/javascript',body=open('app.js').read()+'\nwindow.api={goto,neutral:()=>rv.neutral,DB,openProfile,openReview,exportData,importBackup,styleCache};'))
  page.add_init_script('window.workers=0; window.Worker=class {constructor(){workers++;throw Error("unexpected engine")}};window.alert=()=>{};')
  page.goto(url)
  assert not errors,errors
@@ -27,6 +27,10 @@ with sync_playwright() as p:
  const {DB,openReview,exportData,importBackup}=api;
  const [g]=await DB.all(), s=JSON.stringify(g.sc);
  await openReview(g,'profile');await openReview(g,'profile');
+ for(const [ply,id] of [[33,'6.1'],[31,'7.10'],[3,'11.11'],[31,'7.10']]){
+   api.goto(ply);if(!api.neutral().some(x=>x.id===id))throw Error('missing '+id);
+ }
+ api.goto(0);if(api.neutral().length)throw Error('stale neutral data');
  const data=await exportData();if(data.games[0].sc)throw Error('cache exported');
  await DB.clear();data.games.push(data.games[0]);await importBackup(JSON.stringify(data));
  window.expected=s;return [g.sc.v,g.sc.me.rows.length,workers];

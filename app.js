@@ -1,3 +1,4 @@
+import { neutralReview } from './neutral.js';
 import { cached as styleCache, prepare as prepareStyle, playerTraits, commentInfo as styleComment } from './style-v4.js?v=4';
 import { Chessground } from './vendor/chessground.min.js';
 import { Chess, SQUARES } from './vendor/chess.js';
@@ -993,6 +994,7 @@ async function openReview(g, back) {
   if (rv !== review) return;
   rv.key = keyMoments(moveLosses(g.moves, rv.a.whiteCp, rv.a.mpv));
   rv.series = winSeries(rv.a.whiteCp);
+  rv.neutralAt = neutralReview(g, rv.a, fen => BOOK?.has(bookHash(fen)));
   renderSummary(); renderRvMoves(); renderGraph(); goto(rv.cur);
   if (Object.keys(rv.marks).length && Number.isFinite(g.date)) {
     try {
@@ -1125,6 +1127,10 @@ function goto(p) {
   const { g, a } = rv; p = Math.max(0, Math.min(g.moves.length, p)); rv.cur = p;
   const u = p > 0 ? g.moves[p - 1] : null;
   const shapes = [];
+  // Independent of style, comments and the persisted game. Ply zero has no move.
+  rv.neutral = [];
+  try { rv.neutral = rv.neutralAt?.(p - 1) || []; }
+  catch (e) { console.warn('neutral', e); }
   let info = 'Начальная позиция';
   if (p > 0) {
     const k = a.cls[p - 1], num = Math.ceil(p / 2) + (p % 2 ? '.' : '…');
