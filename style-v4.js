@@ -764,7 +764,7 @@ export function playerTraits(games,comparisons=true){
   }
   return out;
 }
-export function comment(sc,i,prior){
+export function commentInfo(sc,i,prior){
   const events=sc?.me.events?.[i]||[];
   const rows=sc?.me.rows.filter(r=>r.i===i&&r.sign)||[];
   for(const e of events.slice().sort((a,b)=>Number(!!b.outcome)-Number(!!a.outcome)||b.w-a.w)){
@@ -772,7 +772,12 @@ export function comment(sc,i,prior){
     if(!eligible.length)continue;
     const kinds=eligible.map(r=>Math.sign(prior[r.k]-5)===r.sign);
     if(kinds.some(v=>v!==kinds[0]))continue;
-    return (kinds[0]?'Характерный ход. ':'Необычный ход для твоего профиля. ')+e.fact;
+    return {kind:kinds[0]?'characteristic':'anomaly',fact:e.fact,id:e.id,
+      axes:eligible.map(r=>({k:r.k,sign:r.sign,prior:prior[r.k]}))};
   }
-  return '';
+  return null;
+}
+export function comment(sc,i,prior){
+  const c=commentInfo(sc,i,prior);
+  return c?(c.kind==='characteristic'?'Характерный ход. ':'Необычный ход для твоего профиля. ')+c.fact:'';
 }

@@ -11,9 +11,9 @@ const maiaStub=class {load(){return new Promise(()=>{})}};
 let workers=0;
 const src=readFileSync(new URL('../app.js',import.meta.url),'utf8').replace('const rnd = Math.random;', 'let seed=123; const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);').replace(/^import .*$/gm,'');
 const app=Function('Chess','SQUARES','Chessground','Maia3','document','localStorage','fetch','styleCache','styleComment','prepareStyle','playerTraits','alert','Worker','navigator',
- src+'\nreturn {DB,openReview,openProfile,exportData,importBackup,botMove,cfg,chess,maia,setScores(fn){scoreMoves=fn}}')(
+ src+'\nreturn {DB,openReview,openProfile,exportData,importBackup,botMove,cfg,chess,maia,styleAxes,styleComparisons,styleMoveCard,setScores(fn){scoreMoves=fn}}')(
  Chess,SQUARES,()=>({set(){},setAutoShapes(){}}),maiaStub,document,{getItem(){},setItem(){}},async()=>({json:()=>({p:''})}),
- S.cached,S.comment,S.prepare,S.playerTraits,()=>{},class{constructor(){workers++;throw Error('engine')}},{});
+ S.cached,S.commentInfo,S.prepare,S.playerTraits,()=>{},class{constructor(){workers++;throw Error('engine')}},{});
 test('application review, profile, JSON backup, same-batch duplicate and no engine (in-memory DB)',async()=>{
  const a=[fixture()];a[0].id=1;
  Object.assign(app.DB,{all:async()=>structuredClone(a),put:async g=>a.push({...structuredClone(g),id:1}),style:async g=>{a[0].sc=structuredClone(g.sc)}});
@@ -52,4 +52,36 @@ test('character bot replay with stub priors and scores',async()=>{
  const st=S.playerTraits(games);
  for(const k of S.AXES)assert.ok(st[k]===null||Number.isFinite(st[k])&&st[k]>=1&&st[k]<=10);
  assert.equal(workers,0);
+});
+
+test('style interface renders disclosure details, neutral band, and secondary comparisons',()=>{
+ const st=S.playerTraits([]);
+ let html=app.styleAxes(st);
+ assert.equal((html.match(/<details class="style-axis">/g)||[]).length,6);
+ assert.equal((html.match(/style-value none/g)||[]).length,6);
+ assert.ok(html.includes('≥ 3 партии') && html.includes('≥ 4 единицы веса'));
+ assert.ok(!html.includes('NaN'));
+ st.aggr=6.2;st.risk=3.1;st.press=5;
+ html=app.styleAxes(st);
+ assert.ok(html.includes('style-value high">6,2')&&html.includes('style-value low">3,1')&&html.includes('style-value neutral">5,0'));
+ assert.match(app.styleComparisons(st),/не менее 12/);
+ st._compare.aggr={opp:{direction:0,games:12,ci:[-.12,.15],zone:'середина'},maia:{direction:1,games:13,ci:[.1,.2],zone:'верхняя четверть'}};
+ const comp=app.styleComparisons(st);
+ assert.match(comp,/Различие не подтверждено/);
+ assert.match(comp,/95% интервал: \[-0,12; \+0,15\]/);
+ assert.match(comp,/верхняя четверть/);
+});
+test('review comment displays matching earlier profile or anomaly, not an unsupported motivation',()=>{
+ const record={me:{rows:[{i:8,k:'aggr',sign:1,id:'1.1'}],events:{8:[{id:'1.1',fact:'Усилено воздействие на короля.',w:.3}]}}};
+ const marks=[['aggr',1]];
+ const normal=S.commentInfo(record,8,{aggr:7});
+ const atypical=S.commentInfo(record,8,{aggr:3});
+ assert.match(app.styleMoveCard(marks,normal),/Характерный ход/);
+ assert.match(app.styleMoveCard(marks,atypical),/Нетипичный ход/);
+ assert.match(app.styleMoveCard(marks,atypical),/Профиль до партии · Агрессия 3,0/);
+ for(const prior of [null,4,5,6]){
+   const h=app.styleMoveCard(marks,S.commentInfo(record,8,{aggr:prior}));
+   assert.ok(!h.includes('style-comment'));
+   assert.ok(h.includes('Агрессия ↑'));
+ }
 });

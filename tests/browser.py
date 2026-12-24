@@ -16,12 +16,12 @@ with sync_playwright() as p:
  page.route('**/vendor/chessground.min.js',lambda r:r.fulfill(content_type='application/javascript',body='export const Chessground=()=>({set(){},setAutoShapes(){}})'))
  page.route('**/vendor/maia3/index.web.js',lambda r:r.fulfill(content_type='application/javascript',body='export class Maia3 {load(){return new Promise(()=>{})}}'))
  page.route('**/book.json',lambda r:r.fulfill(json={'p':''}))
- page.route('**/app.js',lambda r:r.fulfill(content_type='application/javascript',body=open('app.js').read()+'\nwindow.api={DB,openProfile,openReview,exportData,importBackup,styleCache};'))
+ page.route('**/app.js*',lambda r:r.fulfill(content_type='application/javascript',body=open('app.js').read()+'\nwindow.api={DB,openProfile,openReview,exportData,importBackup,styleCache};'))
  page.add_init_script('window.workers=0; window.Worker=class {constructor(){workers++;throw Error("unexpected engine")}};window.alert=()=>{};')
  page.goto(url)
  assert not errors,errors
  page.evaluate("""async()=>{let {fixture}=await import('./tests/fixture.mjs');await api.DB.put(fixture());await api.openProfile()}""")
- page.wait_for_function("document.querySelector('#playerStyle').innerText.includes('Развилки')")
+ page.wait_for_function("document.querySelector('#playerStyle').innerText.includes('Стиль игрока')")
  page.wait_for_function("async()=> (await api.DB.all())[0]?.sc?.v===4")
  print(page.evaluate("""async()=>{
  const {DB,openReview,exportData,importBackup}=api;

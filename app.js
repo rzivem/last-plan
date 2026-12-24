@@ -1,4 +1,4 @@
-import { cached as styleCache, prepare as prepareStyle, playerTraits, comment as styleComment } from './style-v4.js';
+import { cached as styleCache, prepare as prepareStyle, playerTraits, commentInfo as styleComment } from './style-v4.js?v=4';
 import { Chessground } from './vendor/chessground.min.js';
 import { Chess, SQUARES } from './vendor/chess.js';
 import { Maia3 } from './vendor/maia3/index.web.js';
@@ -45,6 +45,15 @@ const TRAITS = [
   { k: 'greed', name: 'Жадность',  hint: 'берёт материал, который можно взять' },
   { k: 'stub',  name: 'Упорство',  hint: 'избегает повторений, не сдаётся' },
 ];
+// Observed player style. Bot sliders retain their existing explanations.
+const STYLE_HINT = {
+  aggr: 'Усиление атаки на короля, вскрытие линий и выбор активных ходов при допустимой спокойной альтернативе.',
+  risk: 'Новые уязвимости и предложения материала с признаками компенсации, либо выбор более защищённой позиции.',
+  press: 'Воздействие на слабости и ограничение безопасных ответов при возможности выбрать другой план.',
+  simpl: 'Добровольные размены, их предложения и переходы к менее сложной позиции, либо сохранение фигур.',
+  greed: 'Локальный выигрыш материала при допустимой альтернативе и отказ от него ради другой наблюдаемой цели.',
+  stub: 'Повторное усиление атаки, сохранение давления на одну цель и продолжение игры в трудной позиции.',
+};
 const CHAR_DEF = {
   tal:        { name: 'Таль',       title: 'Атакующий жертвователь', T: 1.15,
                 desc: 'Шахи, ходы к королю, жертвы ради инициативы. Риск — его стихия.',
@@ -591,10 +600,21 @@ async function openProfile(fromSync) {
   try { profileGames = (await DB.all()).sort((a, b) => b.date - a.date); } catch (e) { profileGames = []; }
   for (const g of profileGames) ensureAcc(g);
   const n = profileGames.length, cnt = r => profileGames.filter(g => g.result === r).length;
-  $('playerStyle').innerHTML = '<div class="rv-card style"><p class="note">Считаю стиль…</p></div>';
-  await new Promise(r => setTimeout(r, 30));
   const list = profileGames;
-  prepareStyle(list, () => list === profileGames && $('profile').classList.contains('active'), saveStyle)
+  const eligible = list.filter(g => g.analysis?.v >= 3 && Array.isArray(g.analysis.mpv));
+  let done = eligible.filter(g => styleCache(g)).length;
+  $('playerStyle').innerHTML = `<div class="rv-card style style-loading" role="status"><p>Считаю стиль…</p>
+    <progress id="styleProgress" max="${Math.max(1, eligible.length)}" value="${done}"></progress>
+    <small id="styleProgressText">${done} из ${eligible.length} партий · без повторного анализа движком</small></div>`;
+  await new Promise(r => setTimeout(r, 30));
+  prepareStyle(list, () => list === profileGames && $('profile').classList.contains('active'), g => {
+    saveStyle(g);
+    if (list !== profileGames) return;
+    done++;
+    const progress = $('styleProgress'), label = $('styleProgressText');
+    if (progress) progress.value = done;
+    if (label) label.textContent = `${done} из ${eligible.length} партий · без повторного анализа движком`;
+  })
     .then(ok => { if (ok && list === profileGames) renderStyle(list); })
     .catch(e => { console.warn('style', e); if (list === profileGames) $('playerStyle').textContent = 'Не удалось рассчитать стиль.'; });
   renderBatch();
@@ -1056,7 +1076,8 @@ function renderRvMoves() {
     h += `<span class="n">${i / 2 + 1}.</span>`;
     for (const j of [i, i + 1]) {
       if (j >= g.san.length) { h += '<span></span>'; continue; }
-      h += `<span class="m" data-p="${j + 1}">${g.san[j]}</span>`;
+      const sm = rv.marks?.[j];
+      h += `<span class="m" data-p="${j + 1}">${g.san[j]}${sm?.length ? '<i class="style-move-star" aria-label="Стилевое наблюдение">★</i>' : ''}</span>`;
     }
   }
   $('rvMoves').innerHTML = h;
@@ -1109,11 +1130,7 @@ function goto(p) {
     const k = a.cls[p - 1], num = Math.ceil(p / 2) + (p % 2 ? '.' : '…');
     info = k && CLS[k] ? `<i class="g cls-${k}">${CLS[k].g}</i> <b>${num} ${g.san[p - 1]}</b> — ${CLS[k].name.toLowerCase()}` : `<b>${num} ${g.san[p - 1]}</b>`;
     const sm = rv.marks && rv.marks[p - 1];
-    if (sm) info += `<span class="sty"><i class="g cls-style">${STAR.g}</i>Повлиял на стиль: ${sm.map(([t, d]) => TRAIT_NAME(t) + (d > 0 ? ' ↑' : ' ↓')).join(', ')}</span>`;
-    if (sm && rv.prior) {
-      const text = styleComment(g.sc, p - 1, rv.prior);
-      if (text) info += '<span class="sty">' + text + '</span>';
-    }
+    if (sm?.length) info += styleMoveCard(sm, rv.prior ? styleComment(g.sc, p - 1, rv.prior) : null);
     const b = a.best[p - 1];
     if ((k === 'inaccuracy' || k === 'mistake' || k === 'blunder' || k === 'miss') && b) {
       info += `<span class="best">Лучше было: ${uciToSan(a.fens[p - 1], b)}</span>`;
@@ -1245,25 +1262,63 @@ function closestChar(st) {
   }
   return best;
 }
-function styleNote(st, games) {
-  const parts = TRAITS.map(({k,name}) => name + ' ' + st._cnt[k]);
-  let t = '5 — нейтральный выбор среди допустимых вариантов. «—» — мало данных. Партий с наблюдениями — ' + st._used +
-    '. Развилки по осям — ' + parts.join(', ') + '.';
-  for (const {k,name} of TRAITS) {
-    for (const [source,ref] of Object.entries(st._compare[k])) {
-      if (!ref?.direction || st[k] == null) continue;
-      t += ' ' + name + ' ' + (ref.direction > 0 ? 'выше' : 'ниже') +
-        (source === 'opp' ? ' соперников' : ' ожидания Maia') +
-        ' (' + ref.games + ' парт., ' + ref.zone + ', 95% интервал разницы ' +
-        ref.ci.map(v => v.toFixed(2)).join('…') + ').';
-    }
+const styleNum = (n, digits=1) => Number.isFinite(n) ? n.toFixed(digits).replace('.', ',') : '—';
+const stylePct = n => (Math.max(1, Math.min(10, n))-1)/9*100;
+function styleMoveCard(marks, comment) {
+  const pills = marks.map(([k,d]) => `<span class="style-pill ${d>0?'up':'down'}">${TRAIT_NAME(k)} ${d>0?'↑':'↓'}</span>`).join('');
+  let c = '';
+  if (comment) {
+    const typical = comment.kind === 'characteristic';
+    const prior = comment.axes.map(({k,prior}) => `${TRAIT_NAME(k)} ${styleNum(prior)}`).join(' · ');
+    // The fact is the situation-specific, verified part of the Notion key.
+    // The second sentence depends exclusively on the profile before the game.
+    c = `<div class="style-comment ${typical ? 'typical':'anomaly'}"><b>${typical?'Характерный ход':'Нетипичный ход'}</b>
+      <p>${comment.fact} ${typical?'Это соответствует твоему стилю до этой партии.':'Это отличается от твоего стиля до этой партии.'}</p>
+      <small>Профиль до партии · ${prior}</small></div>`;
   }
-  if (games.some(g => g.analysis && g.analysis.v < 3)) t += ' Для старых разборов без MultiPV нужен новый анализ.';
-  return t;
+  return `<div class="style-move"><div class="style-move-title"><i class="g cls-style">${STAR.g}</i>Повлиял на стиль</div>
+    <div class="style-pills">${pills}</div>${c}</div>`;
+}
+function styleAxes(st) {
+  const axis = TRAITS.map(({k,name}) => {
+    const v = st[k], d = st._detail[k];
+    const c = v == null ? 'none' : v > 6 ? 'high' : v < 4 ? 'low' : 'neutral';
+    return `<details class="style-axis">
+      <summary class="style-axis-row"><span class="style-axis-name">${name}</span>
+        <span class="style-track ${c}" aria-hidden="true">${v == null?'':`<i style="left:${stylePct(v)}%"></i>`}</span>
+        <b class="style-value ${c}">${styleNum(v)}</b></summary>
+      <div class="style-axis-detail"><p>${STYLE_HINT[k]}</p>
+      <dl><div><dt>Развилки</dt><dd>${st._cnt[k]}</dd></div><div><dt>Партий</dt><dd>${d.games}</dd></div><div><dt>Вес данных</dt><dd>${styleNum(d.w)}</dd></div></dl>
+      ${v==null?'<small>Для оценки нужно ≥ 3 партии и ≥ 4 единицы веса по этой оси.</small>':''}</div>
+    </details>`;
+  }).join('');
+  return `<div class="style-axes"><div class="style-scale"><span></span><div><span>1</span><span class="neutral-tick">5</span><span>10</span></div><span></span></div>${axis}</div>`;
+}
+function styleComparisons(st) {
+  const available = TRAITS.some(({k}) => st._compare[k]?.opp || st._compare[k]?.maia);
+  const items = TRAITS.map(({k,name}) => {
+    const refs = st._compare[k];
+    if (!refs?.opp && !refs?.maia) return '';
+    return `<div class="style-compare-axis"><b>${name}</b>${[['opp','Соперники'],['maia','Maia']].map(([key,title])=>{
+      const r = refs[key];
+      if (!r) return `<div class="style-compare-line"><span>${title}</span><small>Мало данных</small></div>`;
+      const direction = r.direction>0?'Выше':r.direction<0?'Ниже':'Различие не подтверждено';
+      const signed = n => (n>0?'+':'')+styleNum(n,2);
+      return `<div class="style-compare-line"><span>${title}</span><div><b>${direction}</b><small>${r.games} парт. · 95% интервал: [${signed(r.ci[0])}; ${signed(r.ci[1])}]${r.direction?' · '+r.zone:''}</small></div></div>`;
+    }).join('')}</div>`;
+  }).join('');
+  return `<details class="style-comparison"><summary>Сравнение с соперниками и Maia</summary>
+      <p>Дополнительная оценка. Интервал разницы посчитан по партиям в единицах нормированного отклонения, не в баллах 1–10. Если он содержит ноль, уверенного различия нет.</p>
+      ${available?items:'<p>Пока мало данных. Для сравнения нужно не менее 12 подходящих пар партий по каждой оси.</p>'}
+    </details>`;
+}
+function styleNote(st, games) {
+  const old = games.some(g => g.analysis && g.analysis.v < 3);
+  return `Партий с наблюдениями: ${st._used}. 5 — нейтральный выбор, 4–6 — нейтральная зона, «—» — мало данных. Нажми на ось для подробностей.${old?' Для старых разборов без MultiPV нужен новый анализ.':''}`;
 }
 function renderStyle(games) {
   const an = games.filter(g => g.analysis);
-  const accs = an.map(g => g.analysis.acc[g.color === 'white' ? 'w' : 'b']);
+  const accs = an.map(g => g.analysis.acc?.[g.color === 'white' ? 'w' : 'b']).filter(Number.isFinite);
   const avg = accs.length ? accs.reduce((a, b) => a + b, 0) / accs.length : null;
   const st = playerTraits(games);
   const near = closestChar(st);
@@ -1271,8 +1326,11 @@ function renderStyle(games) {
     <div class="acc-line"><span>Средняя точность</span><b>${avg == null ? '—' : avg.toFixed(1)}</b>
       <small>${accs.length ? `по ${accs.length} разобранн${accs.length === 1 ? 'ой партии' : 'ым партиям'}` : 'нет разобранных партий'}</small></div>
     ${lengthLine(games)}
-    <h3>Стиль</h3>${traitBars(st, true)}
-    <p class="note">${styleNote(st, games)}${near ? ` Ближе всего по стилю: <b>${near.name}</b>.` : ''}</p>
+    <div class="style-heading"><h3>Стиль игрока</h3><span>V4</span></div>
+    <p class="note style-intro">${styleNote(st, games)}</p>
+    ${styleAxes(st)}
+    ${near ? `<p class="style-nearest">Ближайший по шкале характер бота: <b>${near.name}</b> <small>(приблизительно)</small></p>` : ''}
+    ${styleComparisons(st)}
   </div>`;
 }
 
