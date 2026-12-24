@@ -1,3 +1,4 @@
+import { exportGame } from './game-export.js';
 import { neutralReview } from './neutral.js';
 import { cached as styleCache, prepare as prepareStyle, playerTraits, commentInfo as styleComment } from './style-v4.js?v=4';
 import { Chessground } from './vendor/chessground.min.js';
@@ -674,11 +675,14 @@ async function exportData() {
 $('exportBtn').onclick = async () => {
   const text = JSON.stringify(await exportData());
   const name = `last-plane-chess-${new Date().toISOString().slice(0, 10)}.json`;
+  await saveJson(text, name, 'Резервная копия партий');
+};
+async function saveJson(text, name, title) {
   // 1) Телефон: системное меню «Поделиться / Сохранить в Файлы»
   try {
     const file = new File([text], name, { type: 'application/json' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], title: 'Резервная копия партий' });
+      await navigator.share({ files: [file], title });
       return;
     }
   } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -688,7 +692,7 @@ $('exportBtn').onclick = async () => {
   a.href = url; a.download = name; a.rel = 'noopener';
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
-};
+}
 $('copyBtn').onclick = async () => {
   const text = JSON.stringify(await exportData());
   try { await navigator.clipboard.writeText(text); alert('Скопировано. В другом браузере: Профиль → Настройки → «Вставить из текста».'); }
@@ -969,6 +973,8 @@ async function openReview(g, back) {
   $('rvEval').classList.toggle('flip', g.color === 'black');
   $('rvSummary').innerHTML = ''; $('rvMoves').innerHTML = ''; $('rvInfo').textContent = '';
   const review = rv;
+  $('rvExport').disabled = true;
+  $('rvExport').textContent = 'Скачать JSON';
   await bookReady(); if (rv !== review) return; ensureAcc(g);
   rvNotes.shapes = (g.notes && g.notes.shapes) || []; rvNotes.brush = (g.notes && g.notes.brush) || 'green'; renderArrowBar();
   if (g.analysis?.v >= 2) {
@@ -996,6 +1002,7 @@ async function openReview(g, back) {
   rv.series = winSeries(rv.a.whiteCp);
   rv.neutralAt = neutralReview(g, rv.a, fen => BOOK?.has(bookHash(fen)));
   renderSummary(); renderRvMoves(); renderGraph(); goto(rv.cur);
+  $('rvExport').disabled = !g.moves.length;
   if (Object.keys(rv.marks).length && Number.isFinite(g.date)) {
     try {
       const prior = (await DB.all()).filter(x => x.date < g.date && x.id !== g.id);
@@ -1172,6 +1179,35 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') goto(rv.cur - 1);
   if (e.key === 'ArrowRight') goto(rv.cur + 1);
 });
+$('rvExport').onclick = async () => {
+  const review = rv, button = $('rvExport');
+  if (!review?.neutralAt || button.disabled) return;
+  button.disabled = true;
+  button.textContent = 'Подготовка…';
+  let ready = false;
+  try {
+    if (!review.gameJson) {
+      const data = await exportGame(review, () => rv === review);
+      if (!data || rv !== review) return;
+      review.gameJson = JSON.stringify(data);
+      // A slow mobile replay can outlive the gesture needed by the share sheet.
+      if (navigator.canShare && navigator.userActivation?.isActive === false) {
+        ready = true;
+        return;
+      }
+    }
+    const date = Number.isSafeInteger(review.g.date) ? review.g.date : 'review';
+    await saveJson(review.gameJson, 'last-plan-game-' + date + '.json', 'Разбор партии');
+  } catch (e) {
+    console.warn('game export', e);
+    if (rv === review) alert('Не удалось сохранить разбор партии.');
+  } finally {
+    if (rv === review) {
+      button.disabled = false;
+      button.textContent = ready ? 'Сохранить JSON' : 'Скачать JSON';
+    }
+  }
+};
 $('closeReview').onclick = () => {
   rvJob++; sfStop();
   const back = rv?.back || 'menu'; rv = null;

@@ -1,3 +1,4 @@
+import {exportGame} from '../game-export.js';
 import {neutralReview} from '../neutral.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -5,16 +6,16 @@ import {readFileSync} from 'node:fs';
 import {fixture} from './fixture.mjs';
 import {Chess,SQUARES} from '../vendor/chess.js';
 import * as S from '../style-v4.js';
-const els=new Map();
+const els=new Map(), browser={};
 const element=()=>({classList:{add(){},toggle(){},contains(){return true}},style:{},addEventListener(){},querySelector:()=>element(),querySelectorAll:()=>[],appendChild(){},setAttribute(){}});
 const document={...element(),getElementById(id){if(!els.has(id))els.set(id,element());return els.get(id)},body:element(),createElementNS:element};
 const maiaStub=class {load(){return new Promise(()=>{})}};
 let workers=0;
 const src=readFileSync(new URL('../app.js',import.meta.url),'utf8').replace('const rnd = Math.random;', 'let seed=123; const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);').replace(/^import .*$/gm,'');
-const app=Function('Chess','SQUARES','Chessground','Maia3','document','localStorage','fetch','styleCache','styleComment','prepareStyle','playerTraits','alert','Worker','navigator','neutralReview',
+const app=Function('Chess','SQUARES','Chessground','Maia3','document','localStorage','fetch','styleCache','styleComment','prepareStyle','playerTraits','alert','Worker','navigator','neutralReview','exportGame',
  src+'\nreturn {goto,neutral:()=>rv.neutral,DB,openReview,openProfile,exportData,importBackup,botMove,cfg,chess,maia,styleAxes,styleComparisons,styleMoveCard,setScores(fn){scoreMoves=fn}}')(
  Chess,SQUARES,()=>({set(){},setAutoShapes(){}}),maiaStub,document,{getItem(){},setItem(){}},async()=>({json:()=>({p:''})}),
- S.cached,S.commentInfo,S.prepare,S.playerTraits,()=>{},class{constructor(){workers++;throw Error('engine')}},{},neutralReview);
+ S.cached,S.commentInfo,S.prepare,S.playerTraits,()=>{},class{constructor(){workers++;throw Error('engine')}},browser,neutralReview,exportGame);
 test('application review, profile, JSON backup, same-batch duplicate and no engine (in-memory DB)',async()=>{
  const a=[fixture()];a[0].id=1;
  Object.assign(app.DB,{all:async()=>structuredClone(a),put:async g=>a.push({...structuredClone(g),id:1}),style:async g=>{a[0].sc=structuredClone(g.sc)}});
@@ -23,7 +24,42 @@ test('application review, profile, JSON backup, same-batch duplicate and no engi
  app.goto(0);assert.deepEqual(app.neutral(),[]);
  app.goto(31);assert.ok(app.neutral().some(x=>x.id==='7.10'));
  assert.ok(!('neutral' in a[0]));
- const expected=JSON.stringify(a[0].sc);assert.ok(a[0].sc.me.rows.length);
+ const save=els.get('rvExport');
+ const shared=[];
+ browser.canShare=()=>true;
+ browser.share=async payload=>shared.push(payload);
+ browser.userActivation={isActive:false};
+ await save.onclick();
+ assert.equal(save.textContent,'Сохранить JSON');assert.equal(shared.length,0);
+ browser.userActivation.isActive=true;
+ await save.onclick();
+ assert.equal(shared.length,1);
+ const file=shared[0].files[0];
+ assert.equal(file.name,'last-plan-game-123456.json');
+ assert.equal(file.type,'application/json');
+ const json=JSON.parse(await file.text());
+ assert.equal(json.moves.length,a[0].moves.length);
+ assert.ok(json.moves[32].events.some(e=>e.id==='6.1'));
+ assert.ok(!json.games&&!json.profile);
+ assert.ok(app.neutral().some(x=>x.id==='7.10'));
+ const expected=JSON.stringify(a[0].sc);
+ const clicks=[];
+ const timer=globalThis.setTimeout;
+ try {
+   document.createElement=()=>({click(){clicks.push(this)},remove(){}});
+   globalThis.setTimeout=(fn,ms,...args)=>ms===60000?timer(fn,ms,...args).unref():timer(fn,ms,...args);
+   browser.share=async()=>{throw new DOMException('cancel','AbortError')};
+   await save.onclick();assert.equal(clicks.length,0);
+   browser.canShare=()=>false;
+   await save.onclick();assert.equal(clicks.length,1);
+   assert.equal(clicks[0].download,file.name);
+   assert.deepEqual(await (await fetch(clicks[0].href)).json(),json);
+   URL.revokeObjectURL(clicks[0].href);
+ } finally {
+   globalThis.setTimeout=timer;
+   delete document.createElement;
+ }
+ assert.equal(JSON.stringify(a[0].sc),expected);assert.ok(a[0].sc.me.rows.length);
  const data=await app.exportData();assert.ok(!data.games[0].sc);
  a.length=0;data.games.push(data.games[0]);await app.importBackup(JSON.stringify(data));
  for(let n=0;n<200&&!a[0]?.sc;n++)await new Promise(r=>setTimeout(r,10));
