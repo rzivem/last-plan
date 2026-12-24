@@ -1,3 +1,4 @@
+import {neutralCommentCard} from '../review-comments.js';
 import {exportGame} from '../game-export.js';
 import {neutralReview} from '../neutral.js';
 import {test} from 'node:test';
@@ -12,17 +13,22 @@ const document={...element(),getElementById(id){if(!els.has(id))els.set(id,eleme
 const maiaStub=class {load(){return new Promise(()=>{})}};
 let workers=0;
 const src=readFileSync(new URL('../app.js',import.meta.url),'utf8').replace('const rnd = Math.random;', 'let seed=123; const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);').replace(/^import .*$/gm,'');
-const app=Function('Chess','SQUARES','Chessground','Maia3','document','localStorage','fetch','styleCache','styleComment','prepareStyle','playerTraits','alert','Worker','navigator','neutralReview','exportGame',
+const app=Function('Chess','SQUARES','Chessground','Maia3','document','localStorage','fetch','styleCache','styleComment','prepareStyle','playerTraits','alert','Worker','navigator','neutralReview','exportGame','neutralCommentCard',
  src+'\nreturn {goto,neutral:()=>rv.neutral,DB,openReview,openProfile,exportData,importBackup,botMove,cfg,chess,maia,styleAxes,styleComparisons,styleMoveCard,setScores(fn){scoreMoves=fn}}')(
  Chess,SQUARES,()=>({set(){},setAutoShapes(){}}),maiaStub,document,{getItem(){},setItem(){}},async()=>({json:()=>({p:''})}),
- S.cached,S.commentInfo,S.prepare,S.playerTraits,()=>{},class{constructor(){workers++;throw Error('engine')}},browser,neutralReview,exportGame);
+ S.cached,S.commentInfo,S.prepare,S.playerTraits,()=>{},class{constructor(){workers++;throw Error('engine')}},browser,neutralReview,exportGame,neutralCommentCard);
 test('application review, profile, JSON backup, same-batch duplicate and no engine (in-memory DB)',async()=>{
  const a=[fixture()];a[0].id=1;
  Object.assign(app.DB,{all:async()=>structuredClone(a),put:async g=>a.push({...structuredClone(g),id:1}),style:async g=>{a[0].sc=structuredClone(g.sc)}});
  await app.openReview(a[0],'profile');await app.openReview(a[0],'profile');
  assert.ok(app.neutral().some(x=>x.id==='6.1'));
- app.goto(0);assert.deepEqual(app.neutral(),[]);
+ assert.match(els.get('rvComments').innerHTML,/data-motif="6.1"/);
+ app.goto(0);assert.deepEqual(app.neutral(),[]);assert.equal(els.get('rvComments').innerHTML,'');
  app.goto(31);assert.ok(app.neutral().some(x=>x.id==='7.10'));
+ assert.match(els.get('rvComments').innerHTML,/data-motif="7.10"/);
+ assert.doesNotMatch(els.get('rvInfo').innerHTML,/rv-neutral-card|style-move-title/);
+ app.goto(2);assert.match(els.get('rvComments').innerHTML,/Чёрные/);
+ app.goto(31);
  assert.ok(!('neutral' in a[0]));
  const save=els.get('rvExport');
  const shared=[];

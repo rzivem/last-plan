@@ -313,3 +313,15 @@ h1.brand{letter-spacing:.04em}
 .style-comment small{color:#a8b5c5;font-size:11px}
 .rvmoves .style-move-star{font-style:normal;color:#85b4e6;font-size:11px}
 @media(max-width:350px){.style-scale,.style-axis-row{grid-template-columns:76px minmax(0,1fr) 32px;gap:5px}.style-axis-name{font-size:12px}}
+
+/* Move explanations between the review summary and the board. */
+#rvComments{display:grid;gap:8px;margin:0 0 12px;min-width:0}
+#rvComments .style-move{margin:0}
+.rv-neutral-card{min-width:0;background:#1f2228;border:1px solid #30343c;border-radius:12px;padding:12px}
+.rv-note-meta{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;color:#a8b5c5;font-size:12px;line-height:1.35}
+.rv-note-meta span:first-child{color:#c7d2df;font-weight:600;overflow-wrap:anywhere}
+.rv-note h4{font-size:15px;line-height:1.35;color:#e3e8ed;margin:8px 0 5px}
+.rv-note p{font-size:14px;line-height:1.5;color:#cdd1d7;margin:0;overflow-wrap:anywhere}
+.rv-more-notes{margin-top:9px;border-top:1px solid #30343c;padding-top:4px}
+.rv-more-notes summary{font-size:13px;color:#a9c7e4;padding:7px 0;cursor:pointer}
+.rv-more-notes .rv-note{border-top:1px solid #30343c;padding-top:4px;margin-top:8px}

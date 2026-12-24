@@ -1,5 +1,6 @@
-import { exportGame } from './game-export.js';
-import { neutralReview } from './neutral.js';
+import { neutralCommentCard } from './review-comments.js?v=1';
+import { exportGame } from './game-export.js?v=1';
+import { neutralReview } from './neutral.js?v=1';
 import { cached as styleCache, prepare as prepareStyle, playerTraits, commentInfo as styleComment } from './style-v4.js?v=4';
 import { Chessground } from './vendor/chessground.min.js';
 import { Chess, SQUARES } from './vendor/chess.js';
@@ -972,6 +973,7 @@ async function openReview(g, back) {
   rcg.set({ orientation: g.color });
   $('rvEval').classList.toggle('flip', g.color === 'black');
   $('rvSummary').innerHTML = ''; $('rvMoves').innerHTML = ''; $('rvInfo').textContent = '';
+  $('rvComments').innerHTML = ''; $('rvComments').classList.add('hidden');
   const review = rv;
   $('rvExport').disabled = true;
   $('rvExport').textContent = 'Скачать JSON';
@@ -1138,12 +1140,17 @@ function goto(p) {
   rv.neutral = [];
   try { rv.neutral = rv.neutralAt?.(p - 1) || []; }
   catch (e) { console.warn('neutral', e); }
+  const comments = $('rvComments');
+  const expanded = rv.commentP === p && !!comments.querySelector('.rv-more-notes')?.open;
+  rv.commentP = p;
+  let cards = '';
   let info = 'Начальная позиция';
   if (p > 0) {
     const k = a.cls[p - 1], num = Math.ceil(p / 2) + (p % 2 ? '.' : '…');
     info = k && CLS[k] ? `<i class="g cls-${k}">${CLS[k].g}</i> <b>${num} ${g.san[p - 1]}</b> — ${CLS[k].name.toLowerCase()}` : `<b>${num} ${g.san[p - 1]}</b>`;
+    cards = neutralCommentCard(rv.neutral, k, p, g.san[p - 1], expanded);
     const sm = rv.marks && rv.marks[p - 1];
-    if (sm?.length) info += styleMoveCard(sm, rv.prior ? styleComment(g.sc, p - 1, rv.prior) : null);
+    if (sm?.length) cards += styleMoveCard(sm, rv.prior ? styleComment(g.sc, p - 1, rv.prior) : null);
     const b = a.best[p - 1];
     if ((k === 'inaccuracy' || k === 'mistake' || k === 'blunder' || k === 'miss') && b) {
       info += `<span class="best">Лучше было: ${uciToSan(a.fens[p - 1], b)}</span>`;
@@ -1154,6 +1161,8 @@ function goto(p) {
     check: new Chess(a.fens[p]).inCheck() ? (a.fens[p].split(' ')[1] === 'w' ? 'white' : 'black') : false });
   rcg.setAutoShapes(shapes.concat(rvUserShapes()));
   $('rvInfo').innerHTML = info;
+  comments.innerHTML = cards;
+  comments.classList.toggle('hidden', !cards);
   const cp = a.whiteCp[p], bar = $('rvEval');
   bar.querySelector('.fill').style.height = wpc(cp) + '%';
   bar.querySelector('.txt').textContent = Math.abs(cp) >= 90000 ? 'M' : (Math.abs(cp) / 100).toFixed(1);

@@ -29,8 +29,13 @@ with sync_playwright() as p:
  await openReview(g,'profile');await openReview(g,'profile');
  for(const [ply,id] of [[33,'6.1'],[31,'7.10'],[3,'11.11'],[31,'7.10']]){
    api.goto(ply);if(!api.neutral().some(x=>x.id===id))throw Error('missing '+id);
+   if(!document.querySelector('#rvComments [data-motif="'+id+'"]'))throw Error('comment missing '+id);
+   const area=document.querySelector('#rvComments').getBoundingClientRect();
+   const board=document.querySelector('#rboard').getBoundingClientRect();
+   if(area.width>document.documentElement.clientWidth || area.bottom>board.top)throw Error('comment layout');
+
  }
- api.goto(0);if(api.neutral().length)throw Error('stale neutral data');
+ api.goto(0);if(api.neutral().length || !document.querySelector('#rvComments').classList.contains('hidden'))throw Error('stale neutral data');
  const data=await exportData();if(data.games[0].sc)throw Error('cache exported');
  await DB.clear();data.games.push(data.games[0]);await importBackup(JSON.stringify(data));
  window.expected=s;return [g.sc.v,g.sc.me.rows.length,workers];
