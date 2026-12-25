@@ -218,27 +218,61 @@ renderMenu();
 // ================= Stockfish: проверка ходов и шкала =================
 const SF_WASM = 'https://unpkg.com/stockfish@19.0.2/bin/stockfish-19-lite-single.wasm';
 // Один общий экземпляр Stockfish: каждый занимает ~130 МБ памяти, три сразу роняли телефон.
-let sf = null, sfFailed = false, sfHandler = null, sfQueue = Promise.resolve(), sfKind = null;
-function getSf() {
-  if (sf) return sf;
-  sf = new Worker('vendor/sf19.js#' + encodeURIComponent(SF_WASM));
-  sf.onerror = e => { console.error('Stockfish', e); sfFailed = true; };
-  sf.onmessage = e => { if (sfHandler && typeof e.data === 'string') sfHandler(e.data); };
-  sf.postMessage('uci'); sf.postMessage('setoption name Hash value 16');
-  return sf;
+let sf = null, sfQueue = Promise.resolve(), sfKind = null, sfSearching = false;
+function discardSf(w) {
+  if (sf === w) sf = null;
+  // Messages queued by a dead worker must never reach the next position.
+  w.onmessage = w.onerror = null;
+  try { w.terminate(); } catch {}
 }
-function sfStop() { if (sf) sf.postMessage('stop'); }
-// Поставить задачу в очередь. kind: 'eval' (шкала, можно прервать), 'guard', 'review'
-function sfRun(kind, cmds, onLine, timeoutMs) {
+function sfStop() { if (sf && sfSearching) { try { sf.postMessage('stop'); } catch {} } }
+// One worker/one search. A false result means no trustworthy completed search.
+// A cold worker gets time to load its WASM before starting the search timer.
+function sfRun(kind, cmds, onLine, timeoutMs, accept = () => true) {
   if (kind !== 'eval' && sfKind === 'eval') sfStop();
   const p = sfQueue.then(() => new Promise(res => {
-    if (sfFailed) { res(); return; }
-    const w = getSf(); sfKind = kind;
-    let done = false, to2 = null;
-    const fin = () => { if (done) return; done = true; clearTimeout(to); clearTimeout(to2); sfHandler = null; sfKind = null; res(); };
-    sfHandler = l => { onLine(l); if (l.startsWith('bestmove')) fin(); };
-    const to = setTimeout(() => { w.postMessage('stop'); to2 = setTimeout(fin, 800); }, timeoutMs);
-    cmds.forEach(c => w.postMessage(c));
+    const cold = !sf;
+    let w;
+    try { w = sf ||= new Worker('vendor/sf19.js#' + encodeURIComponent(SF_WASM)); }
+    catch { res(false); return; }
+    sfKind = kind;
+    let done = false, started = false, timer, grace;
+    const fin = ok => {
+      if (done) return;
+      done = true; clearTimeout(timer); clearTimeout(grace);
+      sfKind = null; sfSearching = false;
+      if (!ok) discardSf(w);
+      else {
+        w.onmessage = null;
+        w.onerror = () => discardSf(w);
+      }
+      res(ok);
+    };
+    const search = () => {
+      if (done || started) return;
+      started = true; sfSearching = true; clearTimeout(timer);
+      timer = setTimeout(() => {
+        try { w.postMessage('stop'); } catch { fin(false); return; }
+        grace = setTimeout(() => fin(false), 800);
+      }, timeoutMs);
+      try { cmds.forEach(c => w.postMessage(c)); } catch { fin(false); }
+    };
+    w.onerror = () => fin(false);
+    w.onmessage = e => {
+      if (done || sf !== w || typeof e.data !== 'string') return;
+      const l = e.data;
+      if (!started) { if (l.trim() === 'readyok') search(); return; }
+      try {
+        onLine(l);
+        if (l.startsWith('bestmove')) fin(accept(l));
+      } catch { fin(false); }
+    };
+    if (cold) {
+      timer = setTimeout(() => fin(false), 25000);
+      try {
+        w.postMessage('uci'); w.postMessage('setoption name Hash value 16'); w.postMessage('isready');
+      } catch { fin(false); }
+    } else search();
   }));
   sfQueue = p.catch(() => {});
   return p;
@@ -248,7 +282,7 @@ function sfRun(kind, cmds, onLine, timeoutMs) {
 let guardJob = 0;
 async function scoreMoves(fen, moves, depth) {
   const job = ++guardJob, scores = new Map();
-  await sfRun('guard', [
+  const ok = await sfRun('guard', [
     'setoption name MultiPV value ' + moves.length,
     'position fen ' + fen,
     `go depth ${depth} movetime 700 searchmoves ${moves.join(' ')}`,
@@ -257,7 +291,7 @@ async function scoreMoves(fen, moves, depth) {
     const m = line.match(/score (cp|mate) (-?\d+)/), pv = line.match(/ pv (\S+)/);
     if (m && pv) scores.set(pv[1], m[1] === 'mate' ? (+m[2] > 0 ? 10000 - +m[2] : -10000 - +m[2]) : +m[2]);
   }, 3000);
-  return scores;
+  return ok ? scores : new Map();
 }
 const winP = cp => 1 / (1 + Math.exp(-0.00368 * cp));
 
@@ -629,7 +663,7 @@ async function openProfile(fromSync) {
   if(!current()) return;
   // Stored analyses are reused; no engine invocation is required by the profile.
   for (const g of list) {
-    try { ensureAcc(g); } catch(e) { console.warn('old accuracy',e); }
+    try { ensureAcc(g); } catch(e) { console.warn('old accuracy',e); g.analysis=null; g.analysisInvalid=true; delete g.sc; }
   }
   const n=list.length, counts=summarizeResults(list);
   const openingTask=showOpenings($('openingStats'),list,current).catch(e=>{
@@ -649,7 +683,7 @@ async function openProfile(fromSync) {
   $('unfinishedNote').textContent=counts.unfinished?'Незавершённых партий: '+counts.unfinished:'';
   $('historyList').innerHTML=n?list.map((g,i)=>{
     const value=g.analysis?.acc?.[g.color==='white'?'w':'b'];
-    const acc=Number.isFinite(value)?`<br><small>точность ${value.toFixed(1)}</small>`:'';
+    const acc=Number.isFinite(value)?`<br><small>точность ${value.toFixed(1)}</small>`:g.analysisInvalid?'<br><small>Нужен повторный разбор</small>':'';
     const res=resultOf(g)==='unfinished'?['Не завершена','res-d']:(RES[g.result]||['—','res-d']);
     return `<div class="hrow" data-i="${i}"><div class="l"><b>${escapeHtml(g.opp?.name||'Соперник')}${g.source==='pgn'?'<span class="tag">PGN</span>':g.source==='chesscom'?'<span class="tag cc">Chess.com</span>':''}</b><small>${fdate(g.date)}${g.clock?' · '+escapeHtml(g.clock):''} · ${g.color==='white'?'белые':'чёрные'} · ${Math.ceil(g.moves.length/2)} ход.</small></div>
       <div class="r"><div><span class="${res[1]}">${res[0]}</span>${acc}</div><button class="del" data-del="${i}" title="Удалить">🗑</button></div></div>`;
@@ -914,12 +948,65 @@ function computeAcc(whiteCp, phase, plies, L) {
   }
   return { accM, acc, ph, accV: ACC_V };
 }
+// Cached missing evaluations from earlier releases used cp=0, no best/PV.
+// A real equal position has a legal engine move; terminal positions are the
+// only exception. Check all positions, not just the game's accuracy.
+const UCI_MOVE = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
+const isScore = x => Number.isFinite(x) && Math.abs(x) <= 100000;
+const isUci = x => typeof x === 'string' && UCI_MOVE.test(x);
+function storedAnalysisValid(g) {
+  const a = g.analysis, n = g.moves?.length;
+  if (!a || !(a.v >= 2) || !Number.isInteger(n) || n < 1 ||
+      !Array.isArray(a.whiteCp) || a.whiteCp.length !== n + 1 ||
+      !Array.isArray(a.best) || a.best.length !== n + 1 ||
+      !Array.isArray(a.gap) || a.gap.length !== n + 1 ||
+      !Array.isArray(a.phase) || a.phase.length !== n ||
+      a.v >= 3 && (!Array.isArray(a.mpv) || a.mpv.length !== n + 1)) return false;
+  let replay = null, at = 0;
+  for (let i = 0; i <= n; i++) {
+    if (!isScore(a.whiteCp[i]) || !Number.isFinite(a.gap[i])) return false;
+    const lines = a.mpv?.[i];
+    if (a.v >= 3 && (!Array.isArray(lines) || lines.some(x => !Array.isArray(x) || !isUci(x[0]) || !isScore(x[1])))) return false;
+    if (isUci(a.best[i]) && (a.v < 3 || lines.length)) {
+      if (a.v >= 3 && (lines[0][0] !== a.best[i] || lines[0][1] !== (i % 2 ? -a.whiteCp[i] : a.whiteCp[i]))) return false;
+      continue;
+    }
+    // Only replay for ambiguous positions, so a normal profile load needs no
+    // full move-by-move search or board reconstruction of sound cached games.
+    if (a.best[i] != null || (lines && lines.length)) return false;
+    try {
+      replay ||= new Chess();
+      while (at < i) {
+        const u = g.moves[at++];
+        replay.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});
+      }
+      const pos = new Chess(replay.fen());
+      if (pos.isCheckmate()) {
+        if (a.whiteCp[i] !== (pos.turn() === 'w' ? -100000 : 100000)) return false;
+      } else if (!pos.isDraw() || a.whiteCp[i] !== 0) return false;
+    } catch { return false; }
+  }
+  return true;
+}
 function ensureAcc(g) {
   const a = g.analysis;
-  if (!a || !a.whiteCp || (a.accV === ACC_V && a.clsV === CLS_V)) return false;
+  if (!a) return false;
+  if (!storedAnalysisValid(g)) {
+    // Quarantine only in memory. The original DB record remains available
+    // for backup until a complete replacement has been successfully saved.
+    g.analysis = null; g.analysisInvalid = true; delete g.sc;
+    return true;
+  }
+  const numberOk = x => Number.isFinite(x) && x >= 0 && x <= 100;
+  const accOk = a.accV === ACC_V && numberOk(a.acc?.w) && numberOk(a.acc?.b) &&
+    Array.isArray(a.accM) && a.accM.length === g.moves.length && a.accM.every(numberOk) && a.ph &&
+    ['w','b'].every(c=>['open','mid','end'].every(p=>a.ph[c+p]==null||numberOk(a.ph[c+p])));
+  const clsOk = a.clsV === CLS_V && Array.isArray(a.cls) && a.cls.length === g.moves.length &&
+    a.cls.every(k => Object.hasOwn(CLS,k));
+  if (accOk && clsOk) return false;
   const L = moveLosses(g.moves, a.whiteCp, a.mpv);
-  if (a.accV !== ACC_V) Object.assign(a, computeAcc(a.whiteCp, a.phase || [], g.moves.length, L));
-  if (a.clsV !== CLS_V && a.best && a.gap) {
+  if (!accOk) Object.assign(a, computeAcc(a.whiteCp, a.phase, g.moves.length, L));
+  if (!clsOk) {
     const c = new Chess(); const fens = [c.fen()];
     for (const u of g.moves) { c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); fens.push(c.fen()); }
     a.cls = classifyMoves(g.moves, fens, a.whiteCp, a.best, a.gap, a.mpv, L);
@@ -942,22 +1029,37 @@ const CLS_HIDE = new Set(['excellent', 'good', 'book', 'forced']);
 const clsShown = k => k && CLS[k] && !CLS_HIDE.has(k);
 let rvJob = 0;
 async function evalPos(fen, job) {
-  const lines = {}; let bm = null;
-  await sfRun('review', ['setoption name MultiPV value 5', 'position fen ' + fen, `go depth ${DEPTHS[cfg.depth || 'normal'].d} movetime ${DEPTHS[cfg.depth || 'normal'].t}`], l => {
-    if (job !== rvJob) return;
-    if (l.startsWith('info') && l.includes(' score ') && !l.includes('bound')) {
-      const m = l.match(/score (cp|mate) (-?\d+)/), pv = l.match(/ pv (\S+)/), mp = l.match(/ multipv (\d+)/);
-      if (m) lines[mp ? +mp[1] : 1] = { cp: m[1] === 'mate' ? (+m[2] > 0 ? 100000 - 100 * +m[2] : -100000 - 100 * +m[2]) : +m[2], pv: pv ? pv[1] : null };
+  const legal = new Set(new Chess(fen).moves({verbose:true}).map(m => m.lan));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (job !== rvJob) return null;
+    const lines = {}; let bm = null;
+    const depth = DEPTHS[cfg.depth] || DEPTHS.normal;
+    const ok = await sfRun('review', ['setoption name MultiPV value 5', 'position fen ' + fen, `go depth ${depth.d} movetime ${depth.t}`], l => {
+      if (job !== rvJob) return;
+      if (l.startsWith('info') && l.includes(' score ') && !l.includes('bound')) {
+        const m = l.match(/score (cp|mate) (-?\d+)/), pv = l.match(/ pv (\S+)/), mp = l.match(/ multipv (\d+)/);
+        if (m && pv && legal.has(pv[1])) {
+          const cp = m[1] === 'mate' ? (+m[2] > 0 ? 100000 - 100 * +m[2] : -100000 - 100 * +m[2]) : +m[2];
+          if (isScore(cp)) lines[mp ? +mp[1] : 1] = { cp, pv: pv[1] };
+        }
+      }
+      if (l.startsWith('bestmove')) bm = l.split(/\s+/)[1];
+    }, 4000, () => job === rvJob && !!lines[1] && legal.has(bm) && bm === lines[1].pv);
+    if (job !== rvJob) return null;
+    if (ok) {
+      const l1 = lines[1], l2 = lines[2], mpv = [], seen = new Set();
+      for (let k = 1; k <= 5; k++) {
+        const x = lines[k];
+        if (x && !seen.has(x.pv)) { mpv.push([x.pv, x.cp]); seen.add(x.pv); }
+      }
+      return { cp: l1.cp, best: bm, cp2: l2 ? l2.cp : null, mpv };
     }
-    if (l.startsWith('bestmove')) { const b = l.split(' ')[1]; if (b && b !== '(none)') bm = b; }
-  }, 4000);
-  const l1 = lines[1] || { cp: 0, pv: null }, l2 = lines[2];
-  const mpv = [];
-  for (let k = 1; k <= 5; k++) if (lines[k] && lines[k].pv) mpv.push([lines[k].pv, Math.max(-100000, Math.min(100000, lines[k].cp))]);
-  return { cp: l1.cp, best: bm || l1.pv, cp2: l2 ? l2.cp : null, mpv };
+    // Failed acceptance discards the worker before the queue advances.
+  }
+  throw new Error('Stockfish не вернул достоверную оценку. Повтори разбор.');
 }
 
-const ANALYSIS_V = 3;
+const ANALYSIS_V = 4;
 const DEPTHS = { fast: { d: 12, t: 500, name: 'Быстрая' }, normal: { d: 14, t: 1000, name: 'Обычная' }, deep: { d: 18, t: 2500, name: 'Глубокая' } };
 // Рейтинг стороны для Maia: Chess.com-рейтинг из партии, у ботов — их уровень.
 function sideMaiaElo(g, side) {
@@ -999,7 +1101,7 @@ async function analyzeGame(g, onProg) {
     if (p.isCheckmate()) r = { cp: -100000, best: null, mpv: [] };
     else if (p.isDraw() || p.isStalemate()) r = { cp: 0, best: null, mpv: [] };
     else r = await evalPos(fens[i], job);
-    if (job !== rvJob) return null;
+    if (job !== rvJob || !r) return null;
     whiteCp.push(stm === 'w' ? r.cp : -r.cp); best.push(r.best); mpv.push(r.mpv || []);
     gap.push(r.cp2 == null ? 0 : Math.max(0, wpc(r.cp) - wpc(r.cp2)));
     onProg(i + 1, fens.length);
@@ -1012,7 +1114,7 @@ async function analyzeGame(g, onProg) {
   const { accM, acc, ph } = computeAcc(whiteCp, phase, g.moves.length, L);
   const mp = await maiaProbs(g, fens, mpv, job);
   if (job !== rvJob) return null;
-  return { v: 3, accV: ACC_V, clsV: CLS_V, fens, whiteCp, best, gap, mpv, mp, cls, accM, phase, acc, ph };
+  return { v: ANALYSIS_V, accV: ACC_V, clsV: CLS_V, fens, whiteCp, best, gap, mpv, mp, cls, accM, phase, acc, ph };
 }
 
 let rv = null, rcg = null;
@@ -1022,32 +1124,49 @@ function names(g) {
 }
 async function openReview(g, back) {
   if (batch.running) batch.stop = true;
-  rv = { g, back, cur: g.moves.length, a: g.analysis && g.analysis.v === 1 ? null : null };
+  rvJob++; sfStop();
+  rv = { g, back, cur: g.moves.length, a: null };
   show('review');
   if (!rcg) rcg = Chessground($('rboard'), { viewOnly: true, animation: { enabled: true, duration: 250 }, coordinates: true });
-  rcg.set({ orientation: g.color });
+  rcg.set({ orientation: g.color, fen: new Chess().fen(), lastMove: undefined, check: false });
+  rcg.setAutoShapes([]);
   $('rvEval').classList.toggle('flip', g.color === 'black');
-  $('rvSummary').innerHTML = ''; $('rvMoves').innerHTML = ''; $('rvInfo').textContent = '';
+  $('rvSummary').innerHTML = ''; $('rvMoves').innerHTML = ''; $('rvInfo').textContent = ''; $('rvGraph').innerHTML = '';
+  $('rvProgress').classList.add('hidden'); $('rvRetry').classList.add('hidden');
+  $('rvEval').querySelector('.txt').textContent='—'; $('rvEval').querySelector('.fill').style.height='50%';
   $('rvComments').innerHTML = ''; $('rvComments').classList.add('hidden');
   const review = rv;
   $('rvExport').disabled = true;
   $('rvExport').textContent = 'Скачать JSON';
   const [, catalog] = await Promise.all([bookReady(), openingCatalog()]);
-  if (rv !== review) return; ensureAcc(g);
+  if (rv !== review) return;
+  try { ensureAcc(g); } catch (e) { console.warn('old analysis',e); g.analysis=null; g.analysisInvalid=true; delete g.sc; }
   rvNotes.shapes = (g.notes && g.notes.shapes) || []; rvNotes.brush = (g.notes && g.notes.brush) || 'green'; renderArrowBar();
   if (g.analysis?.v >= 2) {
     rv.a = rebuild(g);
   } else {
     $('rvProgress').classList.remove('hidden');
-    const t0 = Date.now();
-    const a = await analyzeGame(g, (d, t) => {
-      $('rvBar').style.width = (100 * d / t) + '%';
-      $('rvText').textContent = `Stockfish разбирает партию… ${d}/${t}`;
-    });
-    if (!a || rv?.g !== g) return;
-    $('rvProgress').classList.add('hidden');
-    storeAnalysis(g, a);
-    rv.a = a;
+    $('rvBar').style.width = '0%';
+    $('rvText').textContent = g.analysisInvalid ? 'Повторный разбор…' : 'Загружаю Stockfish…';
+    try {
+      const a = await analyzeGame(g, (d, t) => {
+        if (rv !== review) return;
+        $('rvBar').style.width = (100 * d / t) + '%';
+        $('rvText').textContent = `Stockfish разбирает партию… ${d}/${t}`;
+      });
+      if (!a || rv !== review) return;
+      await storeAnalysis(g, a);
+      if (rv !== review) return;
+      $('rvProgress').classList.add('hidden');
+      rv.a = a;
+    } catch (e) {
+      if (rv !== review) return;
+      $('rvProgress').classList.add('hidden');
+      $('rvSummary').textContent = 'Разбор не завершён. ' + e.message;
+      $('rvRetry').classList.remove('hidden');
+      $('rvRetry').onclick = () => openReview(g, back);
+      return;
+    }
   }
   rv.marks = {};
   try {
@@ -1064,16 +1183,19 @@ async function openReview(g, back) {
   if (Object.keys(rv.marks).length && Number.isFinite(g.date)) {
     try {
       const prior = (await DB.all()).filter(x => x.date < g.date && x.id !== g.id);
+      for (const x of prior) ensureAcc(x);
       if (rv !== review || !await prepareStyle(prior, () => rv === review, saveStyle) || rv !== review) return;
       rv.prior = playerTraits(prior, false);
       goto(rv.cur);
     } catch (e) { console.warn('style history', e); }
   }
 }
-function storeAnalysis(g, a) {
-  g.analysis = { v: a.v || 2, accV: a.accV, clsV: a.clsV, whiteCp: a.whiteCp, best: a.best, gap: a.gap, mpv: a.mpv, mp: a.mp, cls: a.cls, accM: a.accM, phase: a.phase, acc: a.acc, ph: a.ph };
-  delete g.sc;
-  if (g.id !== undefined) DB.put(g).catch(console.error);
+async function storeAnalysis(g, a) {
+  const next = { ...g, analysis: { v: a.v, accV: a.accV, clsV: a.clsV, whiteCp: a.whiteCp, best: a.best, gap: a.gap, mpv: a.mpv, mp: a.mp, cls: a.cls, accM: a.accM, phase: a.phase, acc: a.acc, ph: a.ph } };
+  delete next.sc; delete next.analysisInvalid;
+  if (!storedAnalysisValid(next)) throw new Error('Получен неполный разбор.');
+  if (g.id !== undefined) await DB.put(next);
+  g.analysis = next.analysis; delete g.analysisInvalid; delete g.sc;
 }
 function rebuild(g) {
   const c = new Chess(); const fens = [c.fen()];
@@ -1160,7 +1282,7 @@ function renderArrowBar() {
   document.querySelectorAll('.brushes .chipbtn').forEach(x => x.classList.toggle('on', x.dataset.brush === rvNotes.brush));
 }
 $('arrowMode').onclick = () => { rvNotes.mode = !rvNotes.mode; rvNotes.from = null; renderArrowBar(); };
-$('arrowClear').onclick = () => { rvNotes.shapes = []; rvNotes.from = null; saveNotes(); goto(rv.cur); };
+$('arrowClear').onclick = () => { if (!rv?.a) return; rvNotes.shapes = []; rvNotes.from = null; saveNotes(); goto(rv.cur); };
 document.querySelectorAll('.brushes .chipbtn').forEach(b => b.onclick = () => { rvNotes.brush = b.dataset.brush; renderArrowBar(); });
 function saveNotes() {
   const g = rv?.g; if (!g || g.id === undefined) return;
@@ -1537,37 +1659,45 @@ $('ccSync').onclick=()=>{
 };
 
 // ================= Разобрать новые =================
-const batch = { running: false, stop: false };
-function batchTodo() { return profileGames.filter(g => !(g.analysis && g.analysis.v >= ANALYSIS_V)); }
+const batch = { running: false, stop: false, message: '' };
+function batchTodo() { return profileGames.filter(g => !(g.analysis && g.analysis.v >= 3)); }
 function renderBatch() {
-  const n = batchTodo().length;
-  $('batchBox').classList.toggle('hidden', !n && !batch.running);
+  const todo = batchTodo(), n = todo.length, damaged = todo.filter(g => g.analysisInvalid).length;
+  $('batchBox').classList.toggle('hidden', !n && !batch.running && !batch.message);
   if (!batch.running) {
-    $('batchBtn').textContent = `⚙ Разобрать новые (${n})`;
-    $('batchProg').classList.add('hidden');
+    $('batchBtn').textContent = damaged ? `⚙ Разобрать партии (${n}, повторно: ${damaged})` : `⚙ Разобрать новые (${n})`;
+    $('batchBtn').disabled = !n;
+    $('batchProg').classList.toggle('hidden', !batch.message);
+    $('batchBar').parentElement.classList.toggle('hidden', !!batch.message);
+    $('batchText').textContent = batch.message;
   }
 }
 $('batchBtn').onclick = async () => {
-  if (batch.running) { batch.stop = true; $('batchBtn').textContent = 'Останавливаю…'; return; }
-  const todo = batchTodo(); if (!todo.length) return;
-  batch.running = true; batch.stop = false; updateShareAvailability();
+  if (batch.running) { batch.stop = true; rvJob++; sfStop(); $('batchBtn').textContent = 'Останавливаю…'; return; }
+  // Repair broken results first; preserve all other valid cached evaluations.
+  const todo = batchTodo().sort((a,b)=>Number(!!b.analysisInvalid)-Number(!!a.analysisInvalid)); if (!todo.length) return;
+  batch.running = true; batch.stop = false; batch.message = ''; updateShareAvailability();
   $('batchBtn').textContent = '■ Остановить';
-  $('batchProg').classList.remove('hidden');
+  $('batchProg').classList.remove('hidden'); $('batchBar').parentElement.classList.remove('hidden');
+  $('batchBar').style.width = '0%'; $('batchText').textContent = 'Загружаю Stockfish…';
   let done = 0;
-  for (const g of todo) {
-    if (batch.stop) break;
-    const a = await analyzeGame(g, (d, t) => {
-      $('batchBar').style.width = (100 * (done + d / t) / todo.length) + '%';
-      $('batchText').textContent = `Партия ${done + 1} из ${todo.length}: ${g.opp.name} · позиция ${d}/${t}`;
-    });
-    if (!a) break;                                 // прервано (например, открыт разбор)
-    storeAnalysis(g, a); done++;
+  try {
+    for (const g of todo) {
+      if (batch.stop) break;
+      const a = await analyzeGame(g, (d, t) => {
+        $('batchBar').style.width = (100 * (done + d / t) / todo.length) + '%';
+        $('batchText').textContent = `Партия ${done + 1} из ${todo.length}: ${g.opp?.name || 'Соперник'} · позиция ${d}/${t}`;
+      });
+      if (!a || batch.stop) break;
+      await storeAnalysis(g, a); done++;
+    }
+    batch.message = `Разобрано: ${done} из ${todo.length}.`;
+  } catch (e) {
+    batch.message = `Разобрано: ${done} из ${todo.length}. ${e.message}`;
+  } finally {
+    batch.running = false; batch.stop = false; profileSnapshot=null; updateShareAvailability();
+    if ($('profile').classList.contains('active')) openProfile(true);
   }
-  batch.running = false; profileSnapshot=null; updateShareAvailability();
-  const left = batchTodo().length;
-  $('batchText').textContent = done ? `Разобрано: ${done}${left ? `, осталось ${left}` : ''}.` : '';
-  if (batch.stop || !profileGames.length) { batch.stop = false; }
-  if ($('profile').classList.contains('active')) openProfile(true);
 };
 
 // ================= Средняя длина партии =================
