@@ -243,6 +243,7 @@ export async function exportGame(review,active=()=>true) {
       ply:i+1,color:m.color,uci:move,san:m.san,fenAfter:m.after,
       stockfish:{before,after,best:uci(a.best?.[i])||multiPV[0]?.uci||null,multiPV},
       grade:grades.has(grade)?grade:null,
+      ...(neutralAt.openingAt?.(i) ? {opening:neutralAt.openingAt(i)} : {}),
       events:neutralAt(i).map(e=>eventData(e,m.color))
     });
     before=after;

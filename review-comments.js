@@ -46,14 +46,15 @@ export function neutralNotes(events,grade) {
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const note = ({id,title,body})=>`<article class="rv-note" data-motif="${id}"><h4>${esc(title)}</h4><p>${esc(body)}</p></article>`;
 
-export function neutralCommentCard(events,grade,ply,san,expanded=false) {
+export function neutralCommentCard(events,grade,ply,san,expanded=false,opening=null) {
   const notes=neutralNotes(events,grade);
-  if(!notes.length || ply<=0) return '';
+  if((!notes.length && !opening) || ply<=0) return '';
+  const heading=opening ? `<article class="rv-note rv-opening"><h4>${esc(opening.label)} · ${esc(opening.eco)}</h4>${opening.variant?`<p>${esc(opening.variant)}</p>`:''}</article>` : '';
   const [first,...rest]=notes;
   const white=ply%2===1;
   return `<section class="rv-neutral-card">
-    <div class="rv-note-meta"><span>${white?'♔ Белые':'♚ Чёрные'} · ${Math.ceil(ply/2)}${white?'.':'…'} ${esc(san)}</span><span>Учебный совет</span></div>
-    ${note(first)}
+    <div class="rv-note-meta"><span>${white?'♔ Белые':'♚ Чёрные'} · ${Math.ceil(ply/2)}${white?'.':'…'} ${esc(san)}</span><span>${first?'Учебный совет':'Дебют'}</span></div>
+    ${heading}${first?note(first):''}
     ${rest.length?`<details class="rv-more-notes"${expanded?' open':''}><summary>Другие ситуации (${rest.length})</summary>${rest.map(note).join('')}</details>`:''}
   </section>`;
 }

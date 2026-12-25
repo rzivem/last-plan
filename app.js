@@ -1,6 +1,7 @@
-import { neutralCommentCard } from './review-comments.js?v=1';
-import { exportGame } from './game-export.js?v=1';
-import { neutralReview } from './neutral.js?v=1';
+import { openingCatalog, showOpenings, phaseOf } from './openings.js?v=1';
+import { neutralCommentCard } from './review-comments.js?v=2';
+import { exportGame } from './game-export.js?v=2';
+import { neutralReview } from './neutral.js?v=2';
 import { cached as styleCache, prepare as prepareStyle, playerTraits, commentInfo as styleComment } from './style-v4.js?v=4';
 import { Chessground } from './vendor/chessground.min.js';
 import { Chess, SQUARES } from './vendor/chess.js';
@@ -604,6 +605,10 @@ async function openProfile(fromSync) {
   for (const g of profileGames) ensureAcc(g);
   const n = profileGames.length, cnt = r => profileGames.filter(g => g.result === r).length;
   const list = profileGames;
+  showOpenings($('openingStats'), list, () => list === profileGames).catch(e => {
+    console.warn('openings', e);
+    if (list === profileGames) $('openingStats').textContent = 'Не удалось определить дебюты.';
+  });
   const eligible = list.filter(g => g.analysis?.v >= 3 && Array.isArray(g.analysis.mpv));
   let done = eligible.filter(g => styleCache(g)).length;
   $('playerStyle').innerHTML = `<div class="rv-card style style-loading" role="status"><p>Считаю стиль…</p>
@@ -895,13 +900,6 @@ async function evalPos(fen, job) {
   return { cp: l1.cp, best: bm || l1.pv, cp2: l2 ? l2.cp : null, mpv };
 }
 
-function phaseOf(fen, ply) {
-  let tot = 0, q = 0;
-  for (const ch of fen.split(' ')[0]) { const t = ch.toLowerCase(); if ('nbrq'.includes(t)) { tot += VAL[t]; if (t === 'q') q++; } }
-  if (tot <= 26 || (q === 0 && tot <= 32)) return 'end';
-  return ply < 20 ? 'open' : 'mid';
-}
-
 const ANALYSIS_V = 3;
 const DEPTHS = { fast: { d: 12, t: 500, name: 'Быстрая' }, normal: { d: 14, t: 1000, name: 'Обычная' }, deep: { d: 18, t: 2500, name: 'Глубокая' } };
 // Рейтинг стороны для Maia: Chess.com-рейтинг из партии, у ботов — их уровень.
@@ -977,7 +975,8 @@ async function openReview(g, back) {
   const review = rv;
   $('rvExport').disabled = true;
   $('rvExport').textContent = 'Скачать JSON';
-  await bookReady(); if (rv !== review) return; ensureAcc(g);
+  const [, catalog] = await Promise.all([bookReady(), openingCatalog()]);
+  if (rv !== review) return; ensureAcc(g);
   rvNotes.shapes = (g.notes && g.notes.shapes) || []; rvNotes.brush = (g.notes && g.notes.brush) || 'green'; renderArrowBar();
   if (g.analysis?.v >= 2) {
     rv.a = rebuild(g);
@@ -1002,7 +1001,7 @@ async function openReview(g, back) {
   if (rv !== review) return;
   rv.key = keyMoments(moveLosses(g.moves, rv.a.whiteCp, rv.a.mpv));
   rv.series = winSeries(rv.a.whiteCp);
-  rv.neutralAt = neutralReview(g, rv.a, fen => BOOK?.has(bookHash(fen)));
+  rv.neutralAt = neutralReview(g, rv.a, fen => BOOK?.has(bookHash(fen)), catalog);
   renderSummary(); renderRvMoves(); renderGraph(); goto(rv.cur);
   $('rvExport').disabled = !g.moves.length;
   if (Object.keys(rv.marks).length && Number.isFinite(g.date)) {
@@ -1148,7 +1147,7 @@ function goto(p) {
   if (p > 0) {
     const k = a.cls[p - 1], num = Math.ceil(p / 2) + (p % 2 ? '.' : '…');
     info = k && CLS[k] ? `<i class="g cls-${k}">${CLS[k].g}</i> <b>${num} ${g.san[p - 1]}</b> — ${CLS[k].name.toLowerCase()}` : `<b>${num} ${g.san[p - 1]}</b>`;
-    cards = neutralCommentCard(rv.neutral, k, p, g.san[p - 1], expanded);
+    cards = neutralCommentCard(rv.neutral, k, p, g.san[p - 1], expanded, rv.neutralAt?.openingAt(p - 1));
     const sm = rv.marks && rv.marks[p - 1];
     if (sm?.length) cards += styleMoveCard(sm, rv.prior ? styleComment(g.sc, p - 1, rv.prior) : null);
     const b = a.best[p - 1];
