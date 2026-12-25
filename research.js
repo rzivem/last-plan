@@ -1,8 +1,8 @@
-import {replay,emptyAnalysis,appendScore,finishGame,summary,exportStudy} from './research-core.js?v=1';
-import {readyBook,stopEngine,releaseEngine,evaluate} from './research-engine.js?v=1';
+import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,exportStudy} from './research-core.js?v=2';
+import {deepTargets,readyBook,stopEngine,releaseEngine,evaluate} from './research-engine.js?v=2';
 import {openingCatalog} from './openings.js?v=3';
 import {GROUPS} from './weaknesses.js?v=1.1';
-import {sample,newStudy} from './research-sample.js?v=1';
+import {sample,newStudy} from './research-sample.js?v=2';
 const $=id=>document.getElementById(id),status=s=>$('status').textContent=s;
 const result=req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error);});
 let db,run,games=[],busy=false,halt=false,controller,lock,last=0,budget;
@@ -16,18 +16,20 @@ function save(game){
     if(game)tx.objectStore('games').put({study:run.id,id:game.id,data:game});
   });
 }
+const goal=()=>run.available??run.options.count;
+const complete=()=>goal()<run.options.count?'Архив исчерпан. Найдено '+goal()+' из '+run.options.count+'. Игрок не менялся.':'Исследование завершено.';
 function controls(){
   $('history').disabled=$('start').disabled=busy;
-  $('toggle').disabled=busy?halt:!run||games.length>=run.options.count;
+  $('toggle').disabled=busy?halt:!run||games.length>=goal();
   $('toggle').textContent=busy?'Пауза':$('toggle').disabled?'Готово':'Продолжить';
   $('download').disabled=!games.length;
 }
 function draw(){
-  const o=run.options,n=games.length,s=summary(games);
+  const o=run.options,n=games.length,s=summary(games,run.target);
   $('panel').hidden=false;
-  $('info').textContent=o.label+' · '+n+' / '+o.count;
-  $('counts').textContent='Игроков '+s.players+' · Архивов '+run.archives+' · Позиции '+(games.reduce((t,g)=>t+g.moves.length+1,0)+(run.work?.a.whiteCp.length||0));
-  $('bar').max=o.count;$('bar').value=n;
+  $('info').textContent=(run.target?run.target+' · ':'')+o.label+' · '+n+' / '+goal();
+  $('counts').textContent='Игроков '+s.players+' · Архивов '+run.archives+' · Позиций '+(games.reduce((t,g)=>t+g.moves.length+1,0)+(run.work?.a.whiteCp.length||0));
+  $('bar').max=goal();$('bar').value=n;
   const box=$('stats');box.replaceChildren();
   function line(name,value){
     const row=document.createElement('div'),b=document.createElement('b');
@@ -35,7 +37,14 @@ function draw(){
   }
   if(n){
     line('Средняя точность',s.accuracy.toFixed(1)+'%');
-    line('Ошибки обеих сторон',s.weaknesses.errors);
+    line(run.target?'Ошибки игрока':'Ошибки обеих сторон',s.weaknesses.errors);
+    if(o.smart)line('Углублено позиций',games.reduce((n,g)=>n+(g.analysis.refined?.length||0),0));
+    if(run.target){
+      const note=document.createElement('small');
+      note.textContent=s.repeated.length?'Повторяемость · партий с ошибкой из всех разобранных':'Пока нет одинаковых причин в разных партиях.';
+      box.append(note);
+      for(const r of s.repeated)line(r.label,r.games+' / '+r.total);
+    }
     if(s.weaknesses.totalWeight){
       const title=document.createElement('small');title.textContent='Доля общего веса ошибок';box.append(title);
       for(const [k,v] of Object.entries(s.weaknesses.groups).sort((a,b)=>b[1].weight-a[1].weight))
@@ -52,8 +61,8 @@ async function select(){
   try{
     const id=$('history').value,tx=db.transaction(['runs','games']);
     const [r,rows]=await Promise.all([result(tx.objectStore('runs').get(id)),result(tx.objectStore('games').index('study').getAll(id))]);
-    run=r;games=rows.map(row=>row.data);draw();
-    status(games.length===run.options.count?'Исследование завершено.':'Пауза. Можно продолжить с сохранённого места.');
+    run=r;games=rows.map(row=>row.data);if(run.target)games.sort((a,b)=>b.date-a.date);draw();
+    status(games.length===goal()?complete():'Пауза. Можно продолжить с сохранённого места.');
   }finally{busy=false;controls();}
 }
 async function request(path,label){
@@ -94,7 +103,7 @@ async function start(fresh){
     try{lock=await navigator.wakeLock?.request('screen');}catch{}
     const [catalog]=await Promise.all([openingCatalog(),readyBook()]);
     if(!catalog)throw Error('Не загрузился справочник дебютов.');
-    while(games.length<run.options.count){
+    while(games.length<goal()){
       check();
       if(!run.work){
         await sample(run,games,request,save);check();
@@ -108,6 +117,20 @@ async function start(fresh){
         $('bar').value=games.length+a.whiteCp.length/fens.length;
         if(i%5===4)await save();
       }
+      if(run.options.smart){
+        const work=run.work;
+        if(!work.targets){
+          work.targets=deepTargets(g.moves,a,run.options.threshold);
+          work.next=0;await save();
+        }
+        while(work.next<work.targets.length){
+          check();
+          const i=work.targets[work.next];
+          status(title+' · Углубляю · '+(work.next+1)+' / '+work.targets.length);
+          const r=await evaluate(fens[i],run.options.deep);check();
+          replaceScore(a,r,i);work.next++;await save();
+        }
+      }
       status(title+' · Проверяю ситуации и слабости…');
       const game=await finishGame(g,a,fens,catalog,active);check();
       if(!game)throw Error('Разбор не завершён.');
@@ -115,7 +138,7 @@ async function start(fresh){
       try{await save(game);}catch(e){run.work=work;throw e;}
       games.push(game);draw();
     }
-    message='Исследование завершено.';
+    message=complete();
   }catch(e){message=halt?'Пауза. Можно продолжить.':e.message;}
   finally{
     releaseEngine();lock?.release().catch(()=>{});lock=null;
@@ -123,13 +146,23 @@ async function start(fresh){
     busy=false;draw();status(message);
   }
 }
+function settings(){
+  const single=$('kind').value==='single';
+  $('cap').disabled=single;$('capLabel').hidden=single;$('interval').hidden=!single;
+  $('ratingLabel').textContent=single?'Рейтинг игрока':'Рейтинг обоих';
+  $('smartNote').hidden=$('depth').value!=='smart';
+  $('sourceHint').textContent=single?'Можно указать один ник или список для случайного выбора одного игрока.':'Поиск только по трём последним доступным месяцам указанных игроков.';
+  $('hint').textContent=single?'Рейтинг проверяется только у выбранного игрока. Отбор от новых партий к старым по времени окончания. В сводке только его ходы.':'Рейтинг обоих проверяется на момент игры.';
+}
+$('kind').onchange=$('depth').onchange=settings;settings();
 $('form').onsubmit=e=>{
   e.preventDefault();
   const [lo,hi]=$('band').value.split('–').map(Number),[mode,clock='']=$('clock').value.split(':');
-  const [d,t]=$('depth').value.split(',').map(Number);
+  const smart=$('depth').value==='smart',single=$('kind').value==='single',hours=single?Number($('hours').value):0;
+  const [d,t]=smart?[10,120]:$('depth').value.split(',').map(Number);
   const names=[...new Set($('names').value.toLowerCase().split(/[\s,;]+/).filter(Boolean))];
   if(names.some(n=>!(/^[a-z0-9_-]{2,50}$/.test(n)))){$('error').textContent='Проверь ники Chess.com.';return;}
-  start({lo,hi,mode,clock,names,limits:{d,t},count:+$('count').value,cap:+$('cap').value,label:$('band').value+' · '+$('clock').selectedOptions[0].text});
+  start({lo,hi,mode,clock,names,single,hours,smart,...(smart?{deep:{d:14,t:1000},threshold:4}:{}),limits:{d,t},count:+$('count').value,cap:single?null:+$('cap').value,label:(single?'Один · '+hours+' ч · ':'')+$('band').value+' · '+$('clock').selectedOptions[0].text});
   window.scrollTo(0,0);
 };
 $('toggle').onclick=()=>busy?pause():start();

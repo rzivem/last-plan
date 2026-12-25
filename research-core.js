@@ -3,7 +3,7 @@ import {scanWeaknesses,summarizeWeaknesses,GROUPS,CAUSES} from './weaknesses.js?
 import {neutralReview} from './neutral.js?v=4';
 import {phaseOf,openingLine} from './openings.js?v=3';
 import {prepare,playerTraits} from './style-v4.js?v=4';
-import {metrics,inBook} from './research-engine.js?v=1';
+import {metrics,inBook} from './research-engine.js?v=2';
 
 export const mix=items=>{
   const a=[...items];
@@ -26,7 +26,8 @@ export function eligible(raw,o){
   if(raw.initial_setup&&raw.initial_setup!=='startpos'&&raw.initial_setup!==new Chess().fen())return false;
   if(raw.time_class!==o.mode||o.clock&&o.clock!==String(raw.time_control).replace(/\+0$/,''))return false;
   const sides=[raw.white,raw.black];
-  return sides.every(p=>usable(p?.username)&&Number.isFinite(p.rating)&&p.rating>=o.lo&&p.rating<=o.hi)
+  if(o.target&&!sides.some(p=>p?.username?.toLowerCase()===o.target))return false;
+  return sides.every(p=>usable(p?.username)&&Number.isFinite(p.rating)&&((o.target&&p.username.toLowerCase()!==o.target)||(p.rating>=o.lo&&p.rating<=o.hi)))
     &&sides[0].username.toLowerCase()!==sides[1].username.toLowerCase()
     &&/\[Result\s+"(1-0|0-1|1\/2-1\/2)"\]/.test(raw.pgn);
 }
@@ -86,21 +87,50 @@ export async function finishGame(g,a,fens,catalog,active=()=>true){
   }
   return {...g,analysis,opening,events,sides};
 }
-export function summary(games){
+export function summary(games,target=null){
   const players=new Set(),rows=[],acc=[],motifs={},grades={};
   for(const g of games){
+    if(target){
+      const i=g.players.findIndex(p=>p.name===target);
+      if(i<0)throw Error('Посторонняя партия в исследовании');
+      players.add(target);
+      rows.push(g.sides[i].weaknesses);acc.push(g.analysis.acc[i?'b':'w']);
+      for(let j=i;j<g.moves.length;j+=2){
+        for(const id of g.events[j])motifs[id]=(motifs[id]||0)+1;
+        const k=g.analysis.cls[j];grades[k]=(grades[k]||0)+1;
+      }
+      continue;
+    }
     g.players.forEach(p=>players.add(p.name));
     rows.push(...g.sides.map(s=>s.weaknesses));acc.push(g.analysis.acc.w,g.analysis.acc.b);
     for(const ids of g.events)for(const id of ids)motifs[id]=(motifs[id]||0)+1;
     for(const k of g.analysis.cls)grades[k]=(grades[k]||0)+1;
   }
   return {games:games.length,players:players.size,accuracy:acc.length?acc.reduce((s,v)=>s+v,0)/acc.length:null,
-    motifs,grades,weaknesses:summarizeWeaknesses(rows)};
+    target,repeated:target?repeats(rows):[],motifs,grades,weaknesses:summarizeWeaknesses(rows)};
 }
 export function exportStudy(run,games){
-  return {schema:'last-plan.research.v1',createdAt:run.started,exportedAt:Date.now(),parameters:run.options,
-    sample:{method:'Random public player lists or supplied seeds, shuffled recent monthly archives and opponents; both ratings inclusive; unique rated standard games, min 2 plies. Not a uniform Chess.com sample.',
+  return {schema:'last-plan.research.v2',createdAt:run.started,exportedAt:Date.now(),parameters:run.options,
+    sample:{target:run.target||null,method:run.options.single?'Single account, target rating only. Latest qualifying games first, minimum elapsed time between game ends. Random search favors active accounts.':'Random public player lists or supplied seeds, shuffled recent monthly archives and opponents; both ratings inclusive; unique rated standard games, min 2 plies. Not a uniform Chess.com sample.',
     archives:run.archives,lists:run.lists,accountsChecked:run.checked.length,requests:run.requests,completed:games.length,requested:run.options.count},
-    conventions:{engine:'Stockfish 19 lite single, MultiPV 5, depth and time limits per position',whiteCp:'white POV',mpv:'side to move, first move and score',ply:'zero-based',events:'neutral detector IDs per ply',weaknesses:'Both colors. One loss per decision, allocated fractions. Conditional rates use measured opportunities. Game count in weakness summary counts player-games.',style:'Individual game, no Maia. Sparse axes may be null.',groups:GROUPS,causes:CAUSES},
-    summary:summary(games),games};
+    conventions:{engine:'Stockfish 19 lite single, MultiPV 5, depth and time limits per position',refined:'Positions rechecked with deep limits, zero based; depth records achieved depth',whiteCp:'white POV',mpv:'side to move, first move and score',ply:'zero-based',events:'neutral detector IDs per ply',weaknesses:run.target?'Summary only for target. Repeated primary causes in distinct games. Raw games include both sides.':'Both colors. One loss per decision, allocated fractions. Conditional rates use measured opportunities. Game count in weakness summary counts player-games.',style:'Individual game, no Maia. Sparse axes may be null.',groups:GROUPS,causes:CAUSES},
+    summary:summary(games,run.target),games};
+}
+
+export function replaceScore(a,r,i){
+  const temp=emptyAnalysis();
+  appendScore(temp,r,0);
+  if(i<0||i>=a.best.length)throw Error('Нет исходной позиции');
+  temp.whiteCp[0]*=i%2?-1:1;
+  for(const key of Object.keys(temp))if(Array.isArray(temp[key]))a[key][i]=temp[key][0];
+  (a.refined??=[]).push(i);
+}
+export function repeats(rows){
+  const result=[];
+  for(const cause of Object.keys(CAUSES)){
+    if(cause==='unknown')continue;
+    const hits=rows.map(r=>({id:r.gameId,plies:r.errors.filter(e=>e.cause===cause).map(e=>e.ply)})).filter(g=>g.plies.length);
+    if(hits.length>=2)result.push({cause,label:CAUSES[cause][1],games:hits.length,total:rows.length,hits});
+  }
+  return result.sort((a,b)=>b.games-a.games);
 }

@@ -1,10 +1,11 @@
-import {mix,userList,sources,pickGames,eligible} from './research-core.js?v=1';
+import {mix,userList,sources,pickGames,eligible,parseGame,gameKey} from './research-core.js?v=2';
 
 export function newStudy(options){
   return {id:crypto.randomUUID(),started:Date.now(),options,checked:[],requests:0,archives:0,lists:[],
     queue:mix(options.names),pool:[],sources:sources(),pending:[],work:null,player:null};
 }
 export async function sample(run,games,request,save){
+  if(run.options.single)return singleSample(run,request,save);
   const o=run.options,counts=Object.create(null),seen=new Set(),manual=o.names.length>0;
   for(const g of games){
     seen.add(g.id);
@@ -57,4 +58,63 @@ export async function sample(run,games,request,save){
     await save();
   }
   function unusedCap(name){return (counts[name]||0)<o.cap;}
+}
+
+// Monthly archives are read newest first. Greedy selection maximizes
+// the number of games respecting a fixed elapsed-time gap.
+export function spaced(rows,o,target,picked=[]){
+  const out=[...picked],ids=new Set(out.map(g=>g.id));
+  for(const g of [...rows].sort((a,b)=>b.end_time-a.end_time)){
+    if(out.length>=o.count)break;
+    if(out.length&&out.at(-1).date-g.end_time*1000<o.hours*3600000)continue;
+    if(!eligible(g,{...o,target})||ids.has(gameKey(g)))continue;
+    let parsed;
+    try{parsed=parseGame(g);}catch{continue;}
+    if(parsed){out.push(parsed);ids.add(parsed.id);}
+  }
+  return out;
+}
+
+async function singleSample(run,request,save){
+  const o=run.options,manual=!!o.names.length;
+  if(run.target&&!run.pending.length)throw Error('Доступные партии игрока закончились.');
+  while(!run.pending.length){
+    if(!run.player){
+      if(!run.queue.length&&!run.pool.length){
+        if(manual)throw Error('Не нашлось подходящих партий у указанных игроков.');
+        if(!run.sources.length)run.sources=sources();
+        const path=run.sources[0],list=userList(await request(path,'Ищу случайного игрока'));
+        run.sources.shift();run.lists.push(path);
+        run.pool=mix(list.filter(n=>!run.checked.includes(n))).slice(0,30);
+        await save();continue;
+      }
+      const name=run.queue.shift()||run.pool.shift();
+      if(run.checked.includes(name))continue;
+      run.player={name,months:null,picked:[],read:0};
+    }
+    const p=run.player,path='player/'+p.name+'/games/';
+    if(!p.months){
+      const data=await request(path+'archives','Проверяю игрока · '+p.name);
+      p.months=(data.archives||[]).map(s=>s.match(/\/(\d{4}\/\d{2})$/)?.[1]).filter(Boolean).sort().reverse();
+      run.checked.push(p.name);
+    }
+    if(p.months.length){
+      const month=p.months[0];
+      const {games=[]}=await request(path+month,p.name+' · '+month+' · отобрано '+p.picked.length);
+      p.months.shift();run.archives++;p.read++;
+      p.picked=spaced(games,o,p.name,p.picked);
+      if(!manual&&!p.picked.length){
+        const nearby=games.filter(g=>g.time_class===o.mode&&g.rated&&g.rules==='chess')
+          .flatMap(g=>[g.white,g.black]).filter(u=>u?.rating>=o.lo&&u.rating<=o.hi);
+        run.queue=mix([...new Set([...run.queue,...userList({players:nearby})])].filter(n=>!run.checked.includes(n))).slice(0,60);
+      }
+    }
+    if(p.picked.length===o.count||!p.months.length||(!manual&&p.read>=3&&p.picked.length<Math.min(2,o.count))){
+      if(p.picked.length&&(manual||p.picked.length>=Math.min(2,o.count))){
+        run.target=p.name;run.pending=p.picked;run.available=p.picked.length;
+      }
+      run.player=null;
+    }
+    await save();
+  }
 }

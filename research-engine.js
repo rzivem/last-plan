@@ -242,3 +242,20 @@ async function evalPos(fen, job) {
 }
 
 export const inBook=fen=>BOOK?.has(bookHash(fen))??false;
+
+// A shallow pass screens decisions. Recheck the pair of positions around
+// each suspect move so a horizon change cannot silently replace just one side.
+export function deepTargets(moves,a,threshold=4){
+  const positions=new Set();
+  const drops=moveLosses(moves,a.whiteCp,a.mpv);
+  for(let i=0;i<moves.length;i++){
+    const sign=i%2?-1:1,cp=sign*a.whiteCp[i],after=sign*a.whiteCp[i+1];
+    const missedMate=cp>90000&&after<90000&&moves[i]!==a.best[i];
+    const allowedMate=after< -90000&&cp>=-90000;
+    if(drops[i].loss>=threshold||wpc(cp)-wpc(after)>=threshold||missedMate||allowedMate){
+      if(a.best[i])positions.add(i);
+      if(a.best[i+1])positions.add(i+1);
+    }
+  }
+  return [...positions];
+}
