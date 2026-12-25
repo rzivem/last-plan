@@ -54,10 +54,13 @@ function tactic(ids){
 }
 // Count pre-existing direct threats independently of the player's choice.
 // A hypothetical pass is undefined in check. SEE includes legal recaptures.
-function threats(c){
+function threats(c,side=c.turn()){
   const risk=new Set();
-  if(c.inCheck())return risk;
-  const parts=c.fen().split(' ');parts[1]=c.turn()==='w'?'b':'w';parts[3]='-';
+  const parts=c.fen().split(' ');
+  if(c.turn()===side){
+    if(c.inCheck())return risk;
+    parts[1]=side==='w'?'b':'w';parts[3]='-';
+  }
   const fen=parts.join(' '),enemy=new Chess(fen);
   for(const m of enemy._moves()){
     if(!m.captured||m.captured==='p')continue;
@@ -111,7 +114,7 @@ export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previ
   const bestMate=top.san.endsWith('#');
   const ctx={ply,previous,twoBack,lines};
   const bestIds=events(fen,best,ctx), attack=tactic(bestIds);
-  const remaining=risk.size?threats(optimal):risk;
+  const remaining=risk.size?threats(optimal,c.turn()):risk;
   const preventable=new Set([...risk].filter(x=>!remaining.has(x)));
   if(preventable.size)opportunities.add('ignoredThreat');
   const forks=priorForks(c,optimal,ply);

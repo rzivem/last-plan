@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="vendor/chessground.base.css"/>
 <link rel="stylesheet" href="vendor/chessground.brown.css"/>
 <link rel="stylesheet" href="vendor/chessground.cburnett.css"/>
-<link rel="stylesheet" href="style.css?v=4.4"/>
+<link rel="stylesheet" href="style.css?v=4.5"/>
 </head>
 <body>
 <!-- ===== МЕНЮ ===== -->
@@ -42,6 +42,9 @@
   <div id="playerStyle"></div>
   <details class="rv-card" id="playerOpenings"><summary>Дебюты</summary>
     <div id="openingStats" aria-live="polite"></div>
+  </details>
+  <details class="rv-card" id="playerWeaknesses"><summary><span>Слабые стороны</span><small id="weaknessStatus" aria-live="polite"></small></summary>
+    <div id="weaknessStats" aria-live="polite"></div>
   </details>
   <div class="tabs"><button data-tab="history" class="tab sel">История</button><button data-tab="settings" class="tab">Настройки</button></div>
   <div id="tab-history">
@@ -122,6 +125,6 @@
   <div id="rvMoves" class="rvmoves"></div>
 </section>
 
-<script type="module" src="app.js?v=4.6"></script>
+<script type="module" src="app.js?v=4.7"></script>
 </body>
 </html>

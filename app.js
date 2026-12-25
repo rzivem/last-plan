@@ -1,6 +1,7 @@
 import { openingCatalog, showOpenings, phaseOf } from './openings.js?v=3';
 import { migrateIdentity, setIdentity, ratingSnapshot, currentRating, RATING_MODES,
-  summarizeAccuracy, summarizeLengths, summarizeResults, resultOf, makeProfileExport } from './profile-data.js?v=1';
+  summarizeAccuracy, summarizeLengths, summarizeResults, resultOf, makeProfileExport } from './profile-data.js?v=2';
+import { prepareWeaknesses, renderWeaknesses, mergeWeaknessCache } from './weaknesses-profile.js?v=1';
 import { neutralCommentCard } from './review-comments.js?v=4';
 import { exportGame } from './game-export.js?v=2';
 import { neutralReview } from './neutral.js?v=4';
@@ -602,6 +603,13 @@ const DB = (() => {
         if (current && styleCache({ ...current, sc: g.sc })) st.put({ ...current, sc: g.sc });
       };
     }),
+    weakness: g => tx('readwrite', st => {
+      const read = st.get(g.id);
+      read.onsuccess = () => {
+        const next = mergeWeaknessCache(read.result, g.wc);
+        if (next) st.put(next);
+      };
+    }),
     put: g => tx('readwrite', st => st.put(g)),
     all: () => tx('readonly', st => st.getAll()),
     clear: () => tx('readwrite', st => st.clear()),
@@ -645,6 +653,7 @@ async function openProfile(fromSync) {
   show('profile');
   $('playerStyle').textContent = 'Загружаю профиль…';
   $('openingStats').textContent = 'Загружаю…';
+  $('weaknessStats').textContent = 'Загружаю…'; $('weaknessStatus').textContent = '';
   $('historyList').textContent = 'Загружаю…';
   let list;
   try { list = (await DB.all()).sort((a,b)=>b.date-a.date); }
@@ -653,6 +662,7 @@ async function openProfile(fromSync) {
     if(current()) {
       $('playerStyle').textContent='Не удалось прочитать историю. Открой профиль снова.';
       $('openingStats').textContent='История недоступна.';
+      $('weaknessStats').textContent='История недоступна.';
       $('historyList').textContent='История недоступна.';
     }
     return;
@@ -663,7 +673,7 @@ async function openProfile(fromSync) {
   if(!current()) return;
   // Stored analyses are reused; no engine invocation is required by the profile.
   for (const g of list) {
-    try { ensureAcc(g); } catch(e) { console.warn('old accuracy',e); g.analysis=null; g.analysisInvalid=true; delete g.sc; }
+    try { ensureAcc(g); } catch(e) { console.warn('old accuracy',e); g.analysis=null; g.analysisInvalid=true; delete g.sc; delete g.wc; }
   }
   const n=list.length, counts=summarizeResults(list);
   const openingTask=showOpenings($('openingStats'),list,current).catch(e=>{
@@ -711,9 +721,39 @@ async function openProfile(fromSync) {
     console.warn('style',e);
     if(current()) $('playerStyle').textContent='Не удалось рассчитать стиль.';
   }
+  if(!current()) return;
+  let weaknesses=null;
+  try {
+    $('weaknessStats').textContent='Считаю слабости по готовым разборам…';
+    const catalog=await openingCatalog();
+    if(!current()) return;
+    weaknesses=await prepareWeaknesses(list,{catalog,active:current,
+      persist:g=>g.id===undefined?Promise.resolve():DB.weakness(g),
+      onProgress:(d,t)=>{
+        if(!current()) return;
+        $('weaknessStatus').textContent=d+' / '+t;
+        $('weaknessStats').textContent='Считаю слабости: '+d+' из '+t+' партий…';
+      }
+    });
+    if(!current()) return;
+    if(weaknesses) {
+      renderWeaknesses($('weaknessStats'),weaknesses,list,(g,p)=>{
+        if(current()&&list.includes(g)) openReview(g,'profile',p);
+      });
+      $('weaknessStatus').textContent=weaknesses.summary.analyzedGames
+        ?weaknesses.summary.errors+' ош.':'';
+    }
+  } catch(e) {
+    console.warn('weaknesses',e);
+    if(current()) {
+      $('weaknessStats').textContent='Не удалось рассчитать слабости. Открой профиль ещё раз.';
+      $('weaknessStatus').textContent='';
+    }
+    weaknesses=null;
+  }
   const openings=await openingTask;
   if(!current()) return;
-  profileSnapshot={games:list,accuracy,length,style:st,near,openings:openings||null};
+  profileSnapshot={games:list,accuracy,length,style:st,near,openings:openings||null,weaknesses};
   updateShareAvailability();
 }
 function escapeHtml(value) {
@@ -766,7 +806,7 @@ $('historyList').onclick = async e => {
 };
 
 async function exportData() {
-  const games = (await DB.all()).map(g => { const c = { ...g }; delete c.sc; return c; });
+  const games = (await DB.all()).map(g => { const c = { ...g }; delete c.sc; delete c.wc; return c; });
   return { app: 'last-plane-chess', version: 1, exported: Date.now(), profile: { nick: cfg.nick, importNick: cfg.importNick || null, ccNick: cfg.ccNick || null, ccLast: cfg.ccLast || 0 }, games };
 }
 $('exportBtn').onclick = async () => {
@@ -803,7 +843,7 @@ async function importBackup(raw) {
   for (const g of data.games) {
     if (!g || !Array.isArray(g.moves) || have.has(g.date + ':' + g.moves.join(''))) continue;
     have.add(g.date + ':' + g.moves.join(''));
-    const c = { ...g }; delete c.id; delete c.sc; await DB.put(c); added++;
+    const c = { ...g }; delete c.id; delete c.sc; delete c.wc; await DB.put(c); added++;
   }
   if (data.profile?.importNick && !cfg.importNick) cfg.importNick = data.profile.importNick;
   if (data.profile?.ccNick && !cfg.ccNick) { cfg.ccNick = data.profile.ccNick; cfg.ccLast = data.profile.ccLast || 0; }
@@ -994,7 +1034,7 @@ function ensureAcc(g) {
   if (!storedAnalysisValid(g)) {
     // Quarantine only in memory. The original DB record remains available
     // for backup until a complete replacement has been successfully saved.
-    g.analysis = null; g.analysisInvalid = true; delete g.sc;
+    g.analysis = null; g.analysisInvalid = true; delete g.sc; delete g.wc;
     return true;
   }
   const numberOk = x => Number.isFinite(x) && x >= 0 && x <= 100;
@@ -1122,11 +1162,12 @@ function names(g) {
   const me = g.nick || cfg.nick, op = g.opp.name;
   return g.color === 'white' ? { w: me, b: op } : { w: op, b: me };
 }
-async function openReview(g, back) {
+async function openReview(g, back, startPly = g.moves.length) {
   if (batch.running) batch.stop = true;
   rvJob++; sfStop();
-  rv = { g, back, cur: g.moves.length, a: null };
+  rv = { g, back, cur: Number.isInteger(startPly) ? Math.max(0,Math.min(g.moves.length,startPly)) : g.moves.length, a: null };
   show('review');
+  window.scrollTo(0,0);
   if (!rcg) rcg = Chessground($('rboard'), { viewOnly: true, animation: { enabled: true, duration: 250 }, coordinates: true });
   rcg.set({ orientation: g.color, fen: new Chess().fen(), lastMove: undefined, check: false });
   rcg.setAutoShapes([]);
@@ -1140,7 +1181,7 @@ async function openReview(g, back) {
   $('rvExport').textContent = 'Скачать JSON';
   const [, catalog] = await Promise.all([bookReady(), openingCatalog()]);
   if (rv !== review) return;
-  try { ensureAcc(g); } catch (e) { console.warn('old analysis',e); g.analysis=null; g.analysisInvalid=true; delete g.sc; }
+  try { ensureAcc(g); } catch (e) { console.warn('old analysis',e); g.analysis=null; g.analysisInvalid=true; delete g.sc; delete g.wc; }
   rvNotes.shapes = (g.notes && g.notes.shapes) || []; rvNotes.brush = (g.notes && g.notes.brush) || 'green'; renderArrowBar();
   if (g.analysis?.v >= 2) {
     rv.a = rebuild(g);
@@ -1164,7 +1205,7 @@ async function openReview(g, back) {
       $('rvProgress').classList.add('hidden');
       $('rvSummary').textContent = 'Разбор не завершён. ' + e.message;
       $('rvRetry').classList.remove('hidden');
-      $('rvRetry').onclick = () => openReview(g, back);
+      $('rvRetry').onclick = () => openReview(g, back, startPly);
       return;
     }
   }
@@ -1192,10 +1233,10 @@ async function openReview(g, back) {
 }
 async function storeAnalysis(g, a) {
   const next = { ...g, analysis: { v: a.v, accV: a.accV, clsV: a.clsV, whiteCp: a.whiteCp, best: a.best, gap: a.gap, mpv: a.mpv, mp: a.mp, cls: a.cls, accM: a.accM, phase: a.phase, acc: a.acc, ph: a.ph } };
-  delete next.sc; delete next.analysisInvalid;
+  delete next.sc; delete next.wc; delete next.analysisInvalid;
   if (!storedAnalysisValid(next)) throw new Error('Получен неполный разбор.');
   if (g.id !== undefined) await DB.put(next);
-  g.analysis = next.analysis; delete g.analysisInvalid; delete g.sc;
+  g.analysis = next.analysis; delete g.analysisInvalid; delete g.sc; delete g.wc;
 }
 function rebuild(g) {
   const c = new Chess(); const fens = [c.fen()];

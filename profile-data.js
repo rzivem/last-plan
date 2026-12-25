@@ -64,7 +64,7 @@ export function summarizeResults(games) {
   const finished=counts.wins+counts.losses+counts.draws;
   return {...counts,finished,winRatePercent:finished?100*counts.wins/finished:null};
 }
-export function makeProfileExport({cfg,games,accuracy,length,style,near,openings,now=Date.now()}) {
+export function makeProfileExport({cfg,games,accuracy,length,style,near,openings,weaknesses,now=Date.now()}) {
   const history=games.map((g,i)=>{
     const side=g.color==='white'?'w':'b';
     const a=g.analysis, phase=a?.ph;
@@ -86,12 +86,16 @@ export function makeProfileExport({cfg,games,accuracy,length,style,near,openings
       styleAxes:{aggr:'aggression',risk:'risk taking',press:'pressure',simpl:'simplification',greed:'material seeking',stub:'persistence'},
       rating:'Chess.com public last-rating snapshot, separate time controls; null means unavailable.',
       history:'All local games, UCI moves from the standard starting position; incomplete games are excluded from win rate.',
-      averageGameLength:'Full moves (rounded up per game), only games ending by mate, stalemate or time.'},
+      averageGameLength:'Full moves (rounded up per game), only games ending by mate, stalemate or time.',
+      weaknesses:'Weakness v1: player decisions with loss >= 2 percentage points on the engine evaluation-derived win-chance scale. Weight = (loss/10)^1.3. Shares include unknown reasons; attributions are heuristic. Conditional rate = measuredErrors/opportunities, not total errors/opportunities. Missing analysis is null, not zero; ply is zero-based. Reply is engine-recommended, not necessarily played.'},
     statistics:{...counts,accuracy,averageGameLength:length},
     style:style?{version:4,axes:Object.fromEntries(['aggr','risk','press','simpl','greed','stub'].map(k=>[k,{score:style[k]??null,
       observations:style._cnt?.[k]??0,detail:style._detail?.[k]??null,comparisons:style._compare?.[k]??null}])),
       gamesWithObservations:style._used,nearestBotCharacter:near?.name||null}:null,
     openings:openings?{unknownGames:openings.unknown,byColorAndFamily:openings.rows.map(({sum,...r})=>r)}:null,
+    weaknesses:weaknesses?{summary:weaknesses.summary,games:games.map((g,i)=>{
+      const r=weaknesses.results[i];return r?{...r,historyIndex:i}:null;
+    })}:null,
     settings:{boardTheme:cfg.theme,analysisDepth:cfg.depth||'normal',evaluationBar:!!cfg.evalBar,bot:cfg.opp,clock:cfg.clock,color:cfg.color,customBotStyle:cfg.custom},
     history
   };

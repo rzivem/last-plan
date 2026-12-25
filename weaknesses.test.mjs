@@ -119,3 +119,9 @@ test('stalemating instead of keeping the win is an endgame error',()=>{
     cp:850,after:0,lines:[['b4b5',850]]});
   assert.equal(r.cause,'stalemate');
 });
+test('a direct threat still present after the best move is not a measured opportunity to save that piece',()=>{
+  const p={...hanging,best:'b1c3',lines:[['b1c3',0]]};
+  const r=assessPosition(p);
+  assert.ok(!r.opportunities.includes('ignoredThreat'));
+  assert.notEqual(r.cause,'ignoredThreat');
+});
