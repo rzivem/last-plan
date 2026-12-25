@@ -1,5 +1,6 @@
 // Neutral situations, indexed by section and 1-based entry in the Notion list.
 // Geometry, played continuations and analysis are distinct sources of evidence.
+import { openingLine } from './openings.js?v=2';
 import { Chess, SQUARES } from './vendor/chess.js';
 import { see, VAL } from './style-v4.js?v=4';
 
@@ -893,13 +894,14 @@ export function detectNeutral(fen,u,ctx={}) {
 
 // A review owns its own memo. No new fields on g, no engine jobs, no
 // dependence on the order in which the user navigates the replay.
-export function neutralReview(g,a,inBook) {
+export function neutralReview(g,a,inBook,catalog) {
+  const openings=openingLine(g,catalog,a.fens);
   const cache=new Map(), moves=g.moves;
   function previous(i) {
     if(i<0) return null;
     return play(new Chess(a.fens[i]),moves[i]);
   }
-  return i=>{
+  const at=i=>{
     if(!Number.isInteger(i)||i<0||i>=moves.length) return [];
     if(cache.has(i)) return cache.get(i);
     const history=moves.slice(0,i), castles={};
@@ -930,4 +932,7 @@ export function neutralReview(g,a,inBook) {
     cache.set(i,events);
     return events;
   };
+  // Keep named positions separate from the ranked list of tactical motifs.
+  at.openingAt=i=>openings[i] ?? null;
+  return at;
 }

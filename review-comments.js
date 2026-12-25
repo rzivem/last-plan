@@ -1,3 +1,4 @@
+import { openingVariantLabel } from './openings.js?v=2';
 import { NEUTRAL_TEXTS } from './neutral-texts.js?v=1';
 
 // Related labels often describe exactly the same event across sections.
@@ -46,14 +47,16 @@ export function neutralNotes(events,grade) {
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const note = ({id,title,body})=>`<article class="rv-note" data-motif="${id}"><h4>${esc(title)}</h4><p>${esc(body)}</p></article>`;
 
-export function neutralCommentCard(events,grade,ply,san,expanded=false) {
+export function neutralCommentCard(events,grade,ply,san,expanded=false,opening=null) {
   const notes=neutralNotes(events,grade);
-  if(!notes.length || ply<=0) return '';
+  if((!notes.length && !opening) || ply<=0) return '';
+  const variant=openingVariantLabel(opening);
+  const heading=opening ? `<article class="rv-opening"><div class="rv-opening-head"><h4>${esc(opening.label)}</h4><span class="rv-opening-eco">${esc(opening.eco)}</span></div>${variant?`<p>${esc(variant)}</p>`:''}</article>` : '';
   const [first,...rest]=notes;
   const white=ply%2===1;
   return `<section class="rv-neutral-card">
-    <div class="rv-note-meta"><span>${white?'♔ Белые':'♚ Чёрные'} · ${Math.ceil(ply/2)}${white?'.':'…'} ${esc(san)}</span><span>Учебный совет</span></div>
-    ${note(first)}
+    <div class="rv-note-meta"><span>${white?'♔ Белые':'♚ Чёрные'} · ${Math.ceil(ply/2)}${white?'.':'…'} ${esc(san)}</span><span>${first?'Учебный совет':'Дебют'}</span></div>
+    ${heading}${first?note(first):''}
     ${rest.length?`<details class="rv-more-notes"${expanded?' open':''}><summary>Другие ситуации (${rest.length})</summary>${rest.map(note).join('')}</details>`:''}
   </section>`;
 }
