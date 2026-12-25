@@ -1,7 +1,9 @@
-import { openingCatalog, showOpenings, phaseOf } from './openings.js?v=2';
-import { neutralCommentCard } from './review-comments.js?v=3';
+import { openingCatalog, showOpenings, phaseOf } from './openings.js?v=3';
+import { migrateIdentity, setIdentity, ratingSnapshot, currentRating, RATING_MODES,
+  summarizeAccuracy, summarizeLengths, summarizeResults, resultOf, makeProfileExport } from './profile-data.js?v=1';
+import { neutralCommentCard } from './review-comments.js?v=4';
 import { exportGame } from './game-export.js?v=2';
-import { neutralReview } from './neutral.js?v=3';
+import { neutralReview } from './neutral.js?v=4';
 import { cached as styleCache, prepare as prepareStyle, playerTraits, commentInfo as styleComment } from './style-v4.js?v=4';
 import { Chessground } from './vendor/chessground.min.js';
 import { Chess, SQUARES } from './vendor/chess.js';
@@ -117,6 +119,7 @@ cfg.custom = Object.assign({ ...MID_ST }, cfg.custom || {});
 const setCustom = () => { PROFILES.custom = { name: 'Свой бот', st: cfg.custom, ...weightsFrom(cfg.custom, 1.0) }; };
 setCustom();
 const save = () => localStorage.setItem('chessCfg2', JSON.stringify(cfg));
+migrateIdentity(cfg); save();
 const opp = () => OPPONENTS.find(o => o.id === cfg.opp);
 const clk = () => CLOCKS.find(c => c.label === cfg.clock);
 
@@ -539,8 +542,8 @@ $('undo').onclick = () => {
 };
 $('resign').onclick = () => { if (game.active && confirm('Сдаться?')) finish('Ты сдался.', 'l'); };
 $('rematch').onclick = () => startGame();
-$('toMenu').onclick = () => { $('over').classList.add('hidden'); renderMenuNick(); show('menu'); };
-$('toReview').onclick = () => { $('over').classList.add('hidden'); if (lastGame) openReview(lastGame, 'menu'); else show('menu'); };
+$('toMenu').onclick = () => { $('over').classList.add('hidden'); openProfile(); };
+$('toReview').onclick = () => { $('over').classList.add('hidden'); if (lastGame) openReview(lastGame, 'profile'); else openProfile(); };
 
 // ================= Хранилище (IndexedDB) =================
 const DB = (() => {
@@ -588,58 +591,112 @@ async function recordGame(text, res) {
 }
 
 // ================= Профиль =================
-function renderMenuNick() { $('menuNick').textContent = cfg.nick; }
-renderMenuNick();
 const RES = { w: ['Победа', 'res-w'], l: ['Поражение', 'res-l'], d: ['Ничья', 'res-d'] };
 const fdate = t => new Date(t).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
-let profileGames = [];
+let profileGames = [], profileLoadId = 0, profileSnapshot = null;
+function updateShareAvailability() {
+  $('shareProfile').disabled=!(profileSnapshot&&profileSnapshot.games===profileGames&&!ccBusy&&!batch.running);
+}
 function saveStyle(g) {
   if (g.id !== undefined) DB.style(g).catch(e => console.warn('style cache', e));
 }
 async function openProfile(fromSync) {
-  $('ccNick').value = cfg.ccNick || '';
-  if (!fromSync) setTimeout(() => ccSync(false), 0);
-  $('nick').value = cfg.nick; $('setEval').checked = cfg.evalBar; $('setDepth').value = cfg.depth || 'normal'; renderThemes();
+  const loadId = ++profileLoadId;
+  const current = () => loadId === profileLoadId && $('profile').classList.contains('active');
+  profileSnapshot = null; $('shareProfile').disabled = true;
+  if(fromSync!==true||document.activeElement!==$('ccNick')) $('ccNick').value=cfg.ccNick||(cfg.nick==='Игрок'?'':cfg.nick);
+  renderRatings();
+  if (fromSync !== true) setTimeout(() => ccSync(false), 0);
+  $('setEval').checked = cfg.evalBar; $('setDepth').value = cfg.depth || 'normal'; renderThemes();
   show('profile');
-  try { profileGames = (await DB.all()).sort((a, b) => b.date - a.date); } catch (e) { profileGames = []; }
-  for (const g of profileGames) ensureAcc(g);
-  const n = profileGames.length, cnt = r => profileGames.filter(g => g.result === r).length;
-  const list = profileGames;
-  showOpenings($('openingStats'), list, () => list === profileGames).catch(e => {
-    console.warn('openings', e);
-    if (list === profileGames) $('openingStats').textContent = 'Не удалось определить дебюты.';
+  $('playerStyle').textContent = 'Загружаю профиль…';
+  $('openingStats').textContent = 'Загружаю…';
+  $('historyList').textContent = 'Загружаю…';
+  let list;
+  try { list = (await DB.all()).sort((a,b)=>b.date-a.date); }
+  catch(e) {
+    console.warn('profile',e);
+    if(current()) {
+      $('playerStyle').textContent='Не удалось прочитать историю. Открой профиль снова.';
+      $('openingStats').textContent='История недоступна.';
+      $('historyList').textContent='История недоступна.';
+    }
+    return;
+  }
+  if(!current()) return;
+  profileGames = list;
+  await bookReady();
+  if(!current()) return;
+  // Stored analyses are reused; no engine invocation is required by the profile.
+  for (const g of list) {
+    try { ensureAcc(g); } catch(e) { console.warn('old accuracy',e); }
+  }
+  const n=list.length, counts=summarizeResults(list);
+  const openingTask=showOpenings($('openingStats'),list,current).catch(e=>{
+    console.warn('openings',e);
+    if(current()) $('openingStats').textContent='Не удалось определить дебюты.';
+    return null;
   });
   const eligible = list.filter(g => g.analysis?.v >= 3 && Array.isArray(g.analysis.mpv));
   let done = eligible.filter(g => styleCache(g)).length;
   $('playerStyle').innerHTML = `<div class="rv-card style style-loading" role="status"><p>Считаю стиль…</p>
     <progress id="styleProgress" max="${Math.max(1, eligible.length)}" value="${done}"></progress>
     <small id="styleProgressText">${done} из ${eligible.length} партий · без повторного анализа движком</small></div>`;
-  await new Promise(r => setTimeout(r, 30));
-  prepareStyle(list, () => list === profileGames && $('profile').classList.contains('active'), g => {
-    saveStyle(g);
-    if (list !== profileGames) return;
-    done++;
-    const progress = $('styleProgress'), label = $('styleProgressText');
-    if (progress) progress.value = done;
-    if (label) label.textContent = `${done} из ${eligible.length} партий · без повторного анализа движком`;
-  })
-    .then(ok => { if (ok && list === profileGames) renderStyle(list); })
-    .catch(e => { console.warn('style', e); if (list === profileGames) $('playerStyle').textContent = 'Не удалось рассчитать стиль.'; });
   renderBatch();
-  $('stats').innerHTML = [[n, 'партий'], [cnt('w'), 'побед'], [cnt('d'), 'ничьих'], [cnt('l'), 'поражений']]
-    .map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`).join('');
-  $('historyList').innerHTML = n ? profileGames.map((g, i) => {
-    const acc = g.analysis ? `<br><small>точность ${g.analysis.acc[g.color === 'white' ? 'w' : 'b'].toFixed(1)}</small>` : '';
-    return `<div class="hrow" data-i="${i}"><div class="l"><b>${g.opp.name}${g.source === 'pgn' ? '<span class="tag">PGN</span>' : g.source === 'chesscom' ? '<span class="tag cc">Chess.com</span>' : ''}</b><small>${fdate(g.date)}${g.clock ? ' · ' + g.clock : ''} · ${g.color === 'white' ? 'белые' : 'чёрные'} · ${Math.ceil(g.moves.length / 2)} ход.</small></div>
-      <div class="r"><div><span class="${RES[g.result][1]}">${RES[g.result][0]}</span>${acc}</div><button class="del" data-del="${i}" title="Удалить">🗑</button></div></div>`;
-  }).join('') : '<div class="empty">Пока ни одной партии. Сыграй — она появится здесь.</div>';
-  let persisted = false; try { persisted = await navigator.storage?.persisted?.(); } catch {}
-  $('storageNote').textContent = 'Партии и профиль хранятся в этом браузере на этом устройстве' +
-    (persisted ? ' (браузер разрешил постоянное хранение).' : '. Браузер может стереть их при очистке данных — делай экспорт, чтобы не потерять и чтобы перенести на другое устройство.');
+  $('stats').innerHTML = [[n,'партий'],[counts.wins,'побед'],[counts.draws,'ничьих'],[counts.losses,'поражений']]
+    .map(([v,l])=>`<div><b>${v}</b><small>${l}</small></div>`).join('');
+  $('unfinishedNote').classList.toggle('hidden',!counts.unfinished);
+  $('unfinishedNote').textContent=counts.unfinished?'Незавершённых партий: '+counts.unfinished:'';
+  $('historyList').innerHTML=n?list.map((g,i)=>{
+    const value=g.analysis?.acc?.[g.color==='white'?'w':'b'];
+    const acc=Number.isFinite(value)?`<br><small>точность ${value.toFixed(1)}</small>`:'';
+    const res=resultOf(g)==='unfinished'?['Не завершена','res-d']:(RES[g.result]||['—','res-d']);
+    return `<div class="hrow" data-i="${i}"><div class="l"><b>${escapeHtml(g.opp?.name||'Соперник')}${g.source==='pgn'?'<span class="tag">PGN</span>':g.source==='chesscom'?'<span class="tag cc">Chess.com</span>':''}</b><small>${fdate(g.date)}${g.clock?' · '+escapeHtml(g.clock):''} · ${g.color==='white'?'белые':'чёрные'} · ${Math.ceil(g.moves.length/2)} ход.</small></div>
+      <div class="r"><div><span class="${res[1]}">${res[0]}</span>${acc}</div><button class="del" data-del="${i}" title="Удалить">🗑</button></div></div>`;
+  }).join(''):'<div class="empty">Пока ни одной партии. Сыграй — она появится здесь.</div>';
+  let persisted=false; try { persisted=await navigator.storage?.persisted?.(); } catch {}
+  if(!current()) return;
+  $('storageNote').textContent='Партии и профиль хранятся в этом браузере на этом устройстве'+
+    (persisted?' (браузер разрешил постоянное хранение).':'. Браузер может стереть их при очистке данных — делай резервную копию.');
+  await new Promise(r=>setTimeout(r,30));
+  let st=null,near=null;
+  const accuracy=summarizeAccuracy(list),length=summarizeLengths(list,endKind);
+  try {
+    const ok=await prepareStyle(list,current,g=>{
+      saveStyle(g);
+      if(!current()) return;
+      done++;
+      const progress=$('styleProgress'),label=$('styleProgressText');
+      if(progress) progress.value=done;
+      if(label) label.textContent=`${done} из ${eligible.length} партий · без повторного анализа движком`;
+    });
+    if(!ok||!current()) return;
+    st=playerTraits(list); near=closestChar(st);
+    renderStyle(list,accuracy,length,st,near);
+  } catch(e) {
+    console.warn('style',e);
+    if(current()) $('playerStyle').textContent='Не удалось рассчитать стиль.';
+  }
+  const openings=await openingTask;
+  if(!current()) return;
+  profileSnapshot={games:list,accuracy,length,style:st,near,openings:openings||null};
+  updateShareAvailability();
 }
-$('openProfile').onclick = openProfile;
-$('closeProfile').onclick = () => { renderMenuNick(); show('menu'); };
-$('nick').onchange = () => { cfg.nick = $('nick').value.trim().slice(0, 20) || 'Игрок'; $('nick').value = cfg.nick; save(); renderMenuNick(); };
+function escapeHtml(value) {
+  return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+}
+$('openProfile').onclick=()=>openProfile();
+$('openBots').onclick=()=>show('menu');
+$('shareProfile').onclick=()=>{
+  const snap=profileSnapshot;
+  if(!snap||snap.games!==profileGames||ccBusy||batch.running) return;
+  try {
+    const data=makeProfileExport({cfg,...snap});
+    const fileName='last-plan-profile-'+new Date().toISOString().slice(0,10)+'.json';
+    // The prepared profile permits sharing directly in the tap gesture on iOS.
+    saveJson(JSON.stringify(data,null,2),fileName,'Профиль Last Plan').catch(e=>alert('Не удалось сохранить профиль: '+e.message));
+  } catch(e) { alert('Не удалось собрать профиль: '+e.message); }
+};
 $('setEval').onchange = () => { cfg.evalBar = $('setEval').checked; save(); };
 $('setDepth').onchange = () => { cfg.depth = $('setDepth').value; save(); };
 const THEMES = [
@@ -716,8 +773,8 @@ async function importBackup(raw) {
   }
   if (data.profile?.importNick && !cfg.importNick) cfg.importNick = data.profile.importNick;
   if (data.profile?.ccNick && !cfg.ccNick) { cfg.ccNick = data.profile.ccNick; cfg.ccLast = data.profile.ccLast || 0; }
-  if (data.profile?.nick && data.profile.nick !== cfg.nick && confirm(`Взять ник из копии: «${data.profile.nick}»?`)) cfg.nick = String(data.profile.nick).slice(0, 20);
-  save();
+  if (!cfg.ccNick && data.profile?.nick && data.profile.nick !== cfg.nick && confirm(`Взять ник из копии: «${data.profile.nick}»?`)) cfg.nick = String(data.profile.nick).slice(0, 40);
+  migrateIdentity(cfg); save();
   alert(`Импорт готов: добавлено партий — ${added}.`);
   openProfile();
 }
@@ -1218,8 +1275,8 @@ $('rvExport').onclick = async () => {
 };
 $('closeReview').onclick = () => {
   rvJob++; sfStop();
-  const back = rv?.back || 'menu'; rv = null;
-  if (back === 'profile') openProfile(); else { renderMenuNick(); show('menu'); }
+  rv = null;
+  openProfile();
 };
 
 // ================= Импорт PGN =================
@@ -1291,7 +1348,7 @@ $('pgnAdd').onclick = () => {
   if (!text.trim()) { pgnMsg('Сначала вставь PGN.', true); return; }
   let p; try { p = parsePgn(text); } catch (e) { pgnMsg(e.message, true); $('pgnSide').classList.add('hidden'); return; }
   pgnPending = p;
-  const known = [cfg.importNick, cfg.nick].filter(Boolean).map(x => x.toLowerCase());
+  const known = [cfg.ccNick || cfg.nick, cfg.importNick].filter(Boolean).map(x => x.toLowerCase());
   const isW = known.includes(p.white.toLowerCase()), isB = known.includes(p.black.toLowerCase());
   if (isW !== isB) { finishImport(isW ? 'white' : 'black'); return; }
   $('pgnW').innerHTML = `♔ ${p.white}<small>белые</small>`;
@@ -1366,16 +1423,12 @@ function styleNote(st, games) {
   const old = games.some(g => g.analysis && g.analysis.v < 3);
   return `Партий с наблюдениями: ${st._used}. 5 — нейтральный выбор, 4–6 — нейтральная зона, «—» — мало данных. Нажми на ось для подробностей.${old?' Для старых разборов без MultiPV нужен новый анализ.':''}`;
 }
-function renderStyle(games) {
-  const an = games.filter(g => g.analysis);
-  const accs = an.map(g => g.analysis.acc?.[g.color === 'white' ? 'w' : 'b']).filter(Number.isFinite);
-  const avg = accs.length ? accs.reduce((a, b) => a + b, 0) / accs.length : null;
-  const st = playerTraits(games);
-  const near = closestChar(st);
+function renderStyle(games,accuracy,length,st,near) {
+  const avg=accuracy.meanPercent, count=accuracy.analyzedGames;
   $('playerStyle').innerHTML = `<div class="rv-card style">
     <div class="acc-line"><span>Средняя точность</span><b>${avg == null ? '—' : avg.toFixed(1)}</b>
-      <small>${accs.length ? `по ${accs.length} разобранн${accs.length === 1 ? 'ой партии' : 'ым партиям'}` : 'нет разобранных партий'}</small></div>
-    ${lengthLine(games)}
+      <small>${count ? `по ${count} разобранн${count === 1 ? 'ой партии' : 'ым партиям'}` : 'нет разобранных партий'}</small></div>
+    ${lengthLine(length)}
     <div class="style-heading"><h3>Стиль игрока</h3><span>V4</span></div>
     <p class="note style-intro">${styleNote(st, games)}</p>
     ${styleAxes(st)}
@@ -1385,63 +1438,103 @@ function renderStyle(games) {
 }
 
 // ================= Синхронизация с Chess.com =================
-const CC_API = 'https://api.chess.com/pub/player/';
-const CC_FIRST = 20;
-let ccBusy = false;
-function ccMsg(t, err) { $('ccMsg').textContent = t; $('ccMsg').classList.toggle('err', !!err); }
+const CC_API='https://api.chess.com/pub/player/';
+const CC_FIRST=20, CC_INTERVAL=10*60*1000;
+let ccBusy=false,ccGeneration=0,ccPending=false;
+function ccMsg(t,err) { $('ccMsg').textContent=t; $('ccMsg').classList.toggle('err',!!err); }
+function renderRatings(status) {
+  const snap=currentRating(cfg), node=$('ccRatings');
+  node.replaceChildren();
+  for(const [mode,label] of RATING_MODES) {
+    const div=document.createElement('div'); div.className='cc-rating';
+    const b=document.createElement('b'), small=document.createElement('small');
+    b.textContent=snap?.ratings?.[mode]?.rating??'—'; small.textContent=label;
+    div.append(b,small); node.append(div);
+  }
+  $('ccRatingStatus').textContent=status??(snap?`Chess.com · получено ${new Date(snap.fetchedAtUnixMs).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}`:
+    cfg.ccNick?'Рейтинг пока не получен.':'Введи ник, чтобы получить рейтинг и партии.');
+}
 async function ccJson(url) {
-  const r = await fetch(url, { cache: 'no-store' });
-  if (r.status === 404) throw new Error('игрок с таким ником не найден');
-  if (r.status === 429) throw new Error('Chess.com просит подождать — попробуй через минуту');
-  if (!r.ok) throw new Error('Chess.com ответил ошибкой ' + r.status);
+  const r=await fetch(url,{cache:'no-store'});
+  if(r.status===404) throw new Error('игрок с таким ником не найден');
+  if(r.status===429) throw new Error('Chess.com просит подождать — попробуй через минуту');
+  if(!r.ok) throw new Error('Chess.com ответил ошибкой '+r.status);
   return r.json();
 }
+function ccError(e) { return e.message==='Failed to fetch'?'нет связи с Chess.com':e.message; }
 async function ccSync(manual) {
-  const nick = (cfg.ccNick || '').trim();
-  if (!nick || ccBusy) return;
-  if (!manual && cfg.ccChecked && Date.now() - cfg.ccChecked < 10 * 60 * 1000) return;
-  ccBusy = true; $('ccSync').disabled = true; ccMsg('Проверяю новые партии…');
+  const nick=(cfg.ccNick||'').trim();
+  if(!nick) return;
+  if(ccBusy) { if(manual) ccPending=true; return; }
+  if(!manual&&cfg.ccChecked&&Date.now()-cfg.ccChecked<CC_INTERVAL&&currentRating(cfg)) return;
+  const generation=ccGeneration;
+  const same=()=>generation===ccGeneration&&nick.toLowerCase()===(cfg.ccNick||'').toLowerCase();
+  const base=CC_API+encodeURIComponent(nick.toLowerCase());
+  ccBusy=true; $('ccSync').disabled=true; updateShareAvailability(); ccMsg('Обновляю профиль…');
   try {
-    const { archives = [] } = await ccJson(CC_API + encodeURIComponent(nick.toLowerCase()) + '/games/archives');
-    const first = !cfg.ccLast;
-    const since = cfg.ccLast || 0;
-    const found = [];
-    for (let i = archives.length - 1; i >= 0; i--) {
-      const { games = [] } = await ccJson(archives[i]);
-      const STD = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-      const ok = games.filter(g => g.rules === 'chess' && (!g.initial_setup || g.initial_setup === STD))
-                      .filter(g => g.end_time > since && g.pgn);
+    try {
+      const raw=await ccJson(base+'/stats');
+      if(!same()) return;
+      cfg.ccRating=ratingSnapshot(nick,raw); save(); renderRatings();
+    } catch(e) {
+      if(!same()) return;
+      renderRatings('Не удалось обновить рейтинг: '+ccError(e)+(currentRating(cfg)?'. Показаны последние сохранённые данные.':''));
+    }
+    if(!same()) return;
+    ccMsg('Проверяю новые партии…');
+    const {archives=[]}=await ccJson(base+'/games/archives');
+    if(!same()) return;
+    const first=!cfg.ccLast,since=cfg.ccLast||0,found=[];
+    for(let i=archives.length-1;i>=0;i--) {
+      const {games=[]}=await ccJson(archives[i]);
+      if(!same()) return;
+      const STD='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+      const ok=games.filter(g=>g.rules==='chess'&&(!g.initial_setup||g.initial_setup===STD))
+        .filter(g=>g.end_time>since&&g.pgn);
       found.push(...ok);
-      if (first && found.length >= CC_FIRST) break;
-      if (!first && games.length && Math.min(...games.map(g => g.end_time)) <= since) break;
-      if (!first && archives.length - i >= 3) break;          // не глубже трёх месяцев за раз
+      if(first&&found.length>=CC_FIRST) break;
+      if(!first&&games.length&&Math.min(...games.map(g=>g.end_time))<=since) break;
+      if(!first&&archives.length-i>=3) break;
     }
-    found.sort((a, b) => a.end_time - b.end_time);
-    const take = first ? found.slice(-CC_FIRST) : found;
-    let added = 0, skipped = 0, newest = cfg.ccLast || 0;
-    for (const cg_ of take) {
+    found.sort((a,b)=>a.end_time-b.end_time);
+    const take=first?found.slice(-CC_FIRST):found;
+    let added=0,newest=cfg.ccLast||0;
+    for(const cg_ of take) {
+      if(!same()) return;
       try {
-        const p = parsePgn(cg_.pgn);
-        const color = cg_.white.username.toLowerCase() === nick.toLowerCase() ? 'white' : 'black';
-        const { dup } = await savePgn(p, color, 'chesscom', { url: cg_.url, date: cg_.end_time * 1000 });
-        dup ? skipped++ : added++;
-      } catch { skipped++; }
-      newest = Math.max(newest, cg_.end_time);
+        const p=parsePgn(cg_.pgn);
+        const white=cg_.white.username.toLowerCase(),black=cg_.black.username.toLowerCase();
+        const color=white===nick.toLowerCase()?'white':black===nick.toLowerCase()?'black':null;
+        if(!color) continue;
+        const {dup}=await savePgn(p,color,'chesscom',{url:cg_.url,date:cg_.end_time*1000});
+        if(!dup) added++;
+      } catch {}
+      if(!same()) return;
+      newest=Math.max(newest,cg_.end_time);
     }
-    cfg.ccLast = newest || Math.floor(Date.now() / 1000); cfg.ccChecked = Date.now(); save();
-    ccMsg(added ? `Добавлено партий: ${added}.` : `Новых партий нет. Проверено: ${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`);
-    if (added) await openProfile(true);
-  } catch (e) {
-    ccMsg('Не удалось обновить: ' + (e.message === 'Failed to fetch' ? 'нет связи с Chess.com' : e.message), true);
-  } finally { ccBusy = false; $('ccSync').disabled = false; }
+    cfg.ccLast=newest||Math.floor(Date.now()/1000); cfg.ccChecked=Date.now(); save();
+    ccMsg(added?`Добавлено партий: ${added}.`:`Новых партий нет. Проверено: ${new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}`);
+    if(added&&$('profile').classList.contains('active')) await openProfile(true);
+  } catch(e) {
+    if(same()) ccMsg('Не удалось обновить партии: '+ccError(e),true);
+  } finally {
+    ccBusy=false; $('ccSync').disabled=false;
+    if(ccPending) { ccPending=false; if(cfg.ccNick) ccSync(true); }
+    updateShareAvailability();
+  }
 }
-$('ccNick').onchange = () => {
-  const v = $('ccNick').value.trim().slice(0, 40);
-  if (v.toLowerCase() !== (cfg.ccNick || '').toLowerCase()) { cfg.ccLast = 0; cfg.ccChecked = 0; }
-  cfg.ccNick = v; if (v && !cfg.importNick) cfg.importNick = v; save();
-  if (v) ccSync(true); else ccMsg('');
+function updateNickname() {
+  const changed=setIdentity(cfg,$('ccNick').value);
+  $('ccNick').value=cfg.ccNick;
+  if(changed) { ccGeneration++; ccMsg(''); }
+  save(); renderRatings();
+  if(cfg.ccNick) ccSync(true); else ccMsg('');
+}
+$('ccNick').onchange=updateNickname;
+$('ccSync').onclick=()=>{
+  if($('ccNick').value.trim()!==cfg.ccNick) updateNickname();
+  else ccSync(true);
 };
-$('ccSync').onclick = () => ccSync(true);
 
 // ================= Разобрать новые =================
 const batch = { running: false, stop: false };
@@ -1457,7 +1550,7 @@ function renderBatch() {
 $('batchBtn').onclick = async () => {
   if (batch.running) { batch.stop = true; $('batchBtn').textContent = 'Останавливаю…'; return; }
   const todo = batchTodo(); if (!todo.length) return;
-  batch.running = true; batch.stop = false;
+  batch.running = true; batch.stop = false; updateShareAvailability();
   $('batchBtn').textContent = '■ Остановить';
   $('batchProg').classList.remove('hidden');
   let done = 0;
@@ -1470,7 +1563,7 @@ $('batchBtn').onclick = async () => {
     if (!a) break;                                 // прервано (например, открыт разбор)
     storeAnalysis(g, a); done++;
   }
-  batch.running = false;
+  batch.running = false; profileSnapshot=null; updateShareAvailability();
   const left = batchTodo().length;
   $('batchText').textContent = done ? `Разобрано: ${done}${left ? `, осталось ${left}` : ''}.` : '';
   if (batch.stop || !profileGames.length) { batch.stop = false; }
@@ -1493,13 +1586,12 @@ function endKind(g) {
   }
   return null;
 }
-function lengthLine(games) {
-  const by = { mate: [], stalemate: [], time: [] };
-  for (const g of games) { const k = endKind(g); if (k) by[k].push(Math.ceil(g.moves.length / 2)); }
-  const all = [...by.mate, ...by.stalemate, ...by.time];
-  const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
-  if (!all.length) return `<div class="acc-line"><span>Средняя длина партии</span><b>—</b><small>нет партий, закончившихся матом, патом или по времени</small></div>`;
-  const parts = [['мат', by.mate], ['пат', by.stalemate], ['время', by.time]].filter(([, a]) => a.length)
-    .map(([l, a]) => `${l} — ${Math.round(avg(a))} (${a.length})`).join(' · ');
-  return `<div class="acc-line"><span>Средняя длина партии</span><b>${Math.round(avg(all))}</b><small>ходов, по ${all.length} парт. · ${parts}</small></div>`;
+function lengthLine(length) {
+  if(!length.games) return '<div class="acc-line"><span>Средняя длина партии</span><b>—</b><small>нет партий, закончившихся матом, патом или по времени</small></div>';
+  const parts=[['мат','mate'],['пат','stalemate'],['время','time']].filter(([,k])=>length.byTermination[k].games)
+    .map(([l,k])=>`${l} — ${Math.round(length.byTermination[k].meanMoves)} (${length.byTermination[k].games})`).join(' · ');
+  return `<div class="acc-line"><span>Средняя длина партии</span><b>${Math.round(length.meanMoves)}</b><small>ходов, по ${length.games} парт. · ${parts}</small></div>`;
 }
+
+// Initialize the home screen only after every dependency and handler is defined.
+openProfile();

@@ -1,4 +1,4 @@
-import { openingVariantLabel } from './openings.js?v=2';
+import { openingVariantLabel } from './openings.js?v=3';
 import { NEUTRAL_TEXTS } from './neutral-texts.js?v=1';
 
 // Related labels often describe exactly the same event across sections.

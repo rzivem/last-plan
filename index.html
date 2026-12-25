@@ -7,14 +7,13 @@
 <link rel="stylesheet" href="vendor/chessground.base.css"/>
 <link rel="stylesheet" href="vendor/chessground.brown.css"/>
 <link rel="stylesheet" href="vendor/chessground.cburnett.css"/>
-<link rel="stylesheet" href="style.css?v=4.3"/>
+<link rel="stylesheet" href="style.css?v=4.4"/>
 </head>
 <body>
 <!-- ===== МЕНЮ ===== -->
-<section id="menu" class="screen active">
-  <div class="topline"><h1 class="brand">Last Plan</h1><button id="openProfile" class="chip">👤 <span id="menuNick"></span></button></div>
+<section id="menu" class="screen">
+  <div class="topline"><button id="openProfile" class="back">← Профиль</button><h1>Боты</h1></div>
   <div id="maiaLoad">Подготовка нейросети…</div>
-  <h2>Боты</h2>
   <div id="bots"></div>
   <h2>Часы</h2>
   <div id="clocks" class="grid"></div>
@@ -28,15 +27,18 @@
 </section>
 
 <!-- ===== ПРОФИЛЬ ===== -->
-<section id="profile" class="screen">
-  <div class="topline"><button id="closeProfile" class="back">← Назад</button><h1>Профиль</h1></div>
-  <label class="field"><span>Ник</span><input id="nick" maxlength="20" autocomplete="off"/></label>
-  <div class="ccbox">
-    <span class="cclabel">Ник на Chess.com</span>
-    <div class="field ccfield"><input id="ccNick" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="не привязан"/><button id="ccSync" class="iconbtn" title="Обновить">↻</button></div>
+<section id="profile" class="screen active">
+  <div class="topline profile-top"><h1 class="brand">Last Plan</h1><button id="openBots" class="profile-bots">Боты →</button></div>
+  <div class="profile-identity">
+    <div class="profile-identity-head"><h2>Профиль</h2><button type="button" id="shareProfile" class="profile-share" disabled>Поделиться профилем</button></div>
+    <label class="cclabel" for="ccNick">Ник на Chess.com</label>
+    <div class="field ccfield"><input id="ccNick" maxlength="40" aria-label="Ник на Chess.com" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Введи ник"/><button type="button" id="ccSync" class="iconbtn" aria-label="Обновить Chess.com" title="Обновить Chess.com">↻</button></div>
+    <div id="ccRatings" class="cc-ratings" aria-label="Рейтинг Chess.com"></div>
+    <p id="ccRatingStatus" class="note cc-rating-status"></p>
+    <p id="ccMsg" class="note" role="status"></p>
   </div>
-  <p id="ccMsg" class="note"></p>
   <div id="stats" class="stats"></div>
+  <p id="unfinishedNote" class="note hidden"></p>
   <div id="playerStyle"></div>
   <details class="rv-card" id="playerOpenings"><summary>Дебюты</summary>
     <div id="openingStats" aria-live="polite"></div>
@@ -90,7 +92,7 @@
       <div id="overText"></div>
       <button id="toReview" class="primary">Разбор партии</button>
       <button id="rematch" class="ghost">Реванш</button>
-      <button id="toMenu" class="ghost">В меню</button>
+      <button id="toMenu" class="ghost">В профиль</button>
     </div>
   </div>
 </section>
@@ -119,6 +121,6 @@
   <div id="rvMoves" class="rvmoves"></div>
 </section>
 
-<script type="module" src="app.js?v=4.4"></script>
+<script type="module" src="app.js?v=4.5"></script>
 </body>
 </html>

@@ -354,3 +354,24 @@ h1.brand{letter-spacing:.04em}
 .rv-opening-eco{font-size:11px;line-height:1.35;color:#b0b7c1;flex:none}
 .rv-opening p{font-size:12px;line-height:1.4;margin:4px 0 0;color:#b8c0ca;overflow-wrap:anywhere}
 @media(max-width:350px){.opening-table th:first-child{width:45%}.opening-table th,.opening-table td{padding-left:3px}.opening-table thead th{font-size:10px}.opening-metric{font-size:14px}}
+
+/* Profile is the home screen. Match the existing muted cards and green action. */
+.profile-top{margin-bottom:12px}
+.profile-top h1{margin:0}
+.profile-bots{background:#2b3a2a;color:#b9d7a5;border:1px solid #6fa84a;border-radius:10px;padding:10px 15px;min-height:44px;font-size:14px;font-weight:600}
+.profile-identity{background:#1f2228;border:1px solid #30343c;border-radius:14px;margin-bottom:14px;padding:12px}
+.profile-identity-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.profile-identity-head h2{margin:0;color:#e8e6e3;font-size:15px;letter-spacing:0;text-transform:none}
+.profile-share{background:transparent;border:1px solid #3b414b;color:#c7d2df;border-radius:8px;padding:8px 10px;min-height:38px;font-size:12px}
+.profile-share:disabled{opacity:.45;cursor:default}
+.profile-identity .ccfield{background:#181b20;margin:0 0 10px}
+.cc-ratings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.cc-rating{padding:10px 5px 8px;background:#282c33;border-radius:9px;text-align:center;min-width:0}
+.cc-rating b{display:block;color:#e8e6e3;font-size:21px;line-height:1.15;font-variant-numeric:tabular-nums}
+.cc-rating small{display:block;color:#abb1b9;font-size:11px;margin-top:5px}
+.cc-rating-status{margin:7px 0 0}
+.profile-identity #ccMsg{margin:5px 0 0;min-height:0}
+.profile-identity #ccMsg:empty,.cc-rating-status:empty{display:none}
+@media(max-width:350px){.profile-top h1{font-size:20px}.profile-bots{padding:9px 12px}.cc-rating b{font-size:18px}}
+.profile-identity .cclabel{display:block;margin:0 0 5px;color:#a8adb6;font-size:12px}
+#unfinishedNote{margin:-8px 0 12px}

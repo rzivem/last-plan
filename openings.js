@@ -215,16 +215,17 @@ export function openingLine(g,catalog,fens) {
 }
 
 export async function openingStats(games,catalog,active=()=>true) {
-  const rows=new Map();
+  const rows=new Map(),gameOpenings=[];
   let start=performance.now(), unknown=0;
   for(const g of games) {
     if(!active()) return null;
-    if(!Array.isArray(g.moves)||!['white','black'].includes(g.color)) continue;
+    if(!Array.isArray(g.moves)||!['white','black'].includes(g.color)) { gameOpenings.push(null); continue; }
     const opening=openingLine(g,catalog).at(-1);
+    gameOpenings.push(opening||null);
     if(!opening) unknown++;
     else {
       const key=g.color+'/'+opening.family;
-      const row=rows.get(key) || {color:g.color,label:opening.label,games:0,finished:0,wins:0,analyzed:0,sum:0};
+      const row=rows.get(key) || {color:g.color,family:opening.family,label:opening.label,games:0,finished:0,wins:0,analyzed:0,sum:0};
       rows.set(key,row);
       row.games++;
       if(['w','l','d'].includes(g.result) && (g.resultRaw==null || ['1-0','0-1','1/2-1/2'].includes(g.resultRaw))
@@ -240,7 +241,7 @@ export async function openingStats(games,catalog,active=()=>true) {
       start=performance.now();
     }
   }
-  return {unknown,rows:[...rows.values()].map(r=>({...r,
+  return {unknown,gameOpenings,rows:[...rows.values()].map(r=>({...r,
     accuracy:r.analyzed?r.sum/r.analyzed:null,winRate:r.finished?100*r.wins/r.finished:null
   })).sort((a,b)=>b.games-a.games||a.label.localeCompare(b.label,'ru'))};
 }
@@ -291,11 +292,12 @@ export function renderOpeningStats(node,stats) {
 
 export async function showOpenings(node,games,active) {
   node.textContent=games.length?'Определяю дебюты…':'Здесь появятся дебюты сыгранных партий.';
-  if(!games.length) return;
+  if(!games.length) return {unknown:0,gameOpenings:[],rows:[]};
   const catalog=await openingCatalog();
   if(!active()) return;
   if(!catalog) { node.textContent='Справочник дебютов недоступен. Открой профиль ещё раз.'; return; }
   const stats=await openingStats(games,catalog,active);
   if(!stats||!active()) return;
   renderOpeningStats(node,stats);
+  return stats;
 }

@@ -1,6 +1,6 @@
 // Neutral situations, indexed by section and 1-based entry in the Notion list.
 // Geometry, played continuations and analysis are distinct sources of evidence.
-import { openingLine } from './openings.js?v=2';
+import { openingLine } from './openings.js?v=3';
 import { Chess, SQUARES } from './vendor/chess.js';
 import { see, VAL } from './style-v4.js?v=4';
 
