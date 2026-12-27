@@ -109,17 +109,52 @@ test('training panel renders priorities, matched rating guide and navigable exam
  const data=await prepareWeaknesses(games,{catalog,username:'Tester',rating:830});
  assert.equal(data.summary.player.priorities[0].games,10);
  // Ensure the benchmark rendering is tested separately from the sample threshold.
- data.summary.player.reason='focus';data.summary.player.benchmark.focus=data.summary.player.priorities[0];
+ data.summary.player.reason='focus';
+ Object.assign(data.summary.player.benchmark,{ready:true,observed:7.67,currentMean:6.67,currentDelta:1,
+   focus:data.summary.player.priorities[0]});
  const node=new Element('div'),calls=[];
  const original=globalThis.document;globalThis.document={createElement:tag=>new Element(tag)};
  try {
   renderWeaknesses(node,data,games,(g,p)=>calls.push([g.id,p]));
   assert.ok(node.all.some(e=>e.textContent==='Что тренировать'));
-  assert.ok(node.all.some(e=>e.textContent==='Ориентир 900–999'));
+  assert.ok(node.all.some(e=>e.textContent==='900–999'));
+  assert.ok(node.all.some(e=>e.textContent==='800–899'));
+  assert.ok(node.all.some(e=>e.textContent==='6,67'));
+  assert.ok(node.all.some(e=>e.textContent.includes('выше среднего текущей сотни')));
   assert.ok(node.all.some(e=>e.textContent==='Практическая значимость'));
   const detail=node.all.find(e=>e.className==='weak-priority');
   const btn=detail.all.find(e=>e.className==='weak-example');btn.onclick();
   assert.equal(calls[0][1],5);
   assert.ok(games.some(g=>g.id===calls[0][0]));
  }finally{globalThis.document=original}
+});
+
+test('actual group mean, fitted next target and minimum coverage stay distinct',async()=>{
+ const {personal,reference}=await import('./priorities.js');
+ const rows=Array.from({length:10},(_,i)=>({id:i,date:i,rating:820,eligible:true,row:{decisions:20,errors:[]}}));
+ const a=personal(rows,830).benchmark;
+ assert.equal(a.currentMean,reference.awareness.rates[2]);assert.equal(a.observed,0);
+ assert.equal(a.ready,true);assert.equal(a.currentDelta,-6.67);
+ assert.notEqual(a.current,a.currentMean);assert.ok(a.next<a.current);
+ const highest=personal(rows.map(x=>({...x,rating:1250})),1250);
+ assert.equal(highest.reason,'upperBound');assert.equal(highest.benchmark.currentMean,4.4);
+ assert.equal(highest.benchmark.next,null);assert.equal(highest.benchmark.ready,true);
+ const few=personal(rows.slice(0,2),830).benchmark;
+ assert.equal(few.ready,false);assert.equal(few.currentDelta,null);assert.equal(few.currentMean,6.67);
+ const noGames=personal([],830).benchmark;
+ assert.equal(noGames.games,0);assert.equal(noGames.observed,null);assert.equal(noGames.currentMean,6.67);
+ assert.equal(personal(rows,1300).reason,'outside');
+});
+test('highest studied band still displays the current group, without a new target',async()=>{
+ const games=[{...fixture(),source:'chesscom',nick:'Tester',elo:{w:1230,b:1250},clock:'10+0'}];
+ const data=await prepareWeaknesses(games,{catalog,username:'Tester',rating:1230});
+ const node=new Element('div');
+ const original=globalThis.document;globalThis.document={createElement:tag=>new Element(tag)};
+ try {
+  renderWeaknesses(node,data,games,()=>{});
+  assert.ok(node.all.some(e=>e.textContent==='1200–1299'));
+  assert.ok(node.all.some(e=>e.textContent==='4,4'));
+  assert.ok(node.all.some(e=>e.textContent.includes('1300–1399 пока нет')));
+  assert.ok(node.all.some(e=>e.textContent==='Мало данных'));
+ } finally {globalThis.document=original;}
 });

@@ -7,7 +7,7 @@ export const families={
   position:'Развитие, активность и структура',material:'Размены, материал и эндшпиль',king:'Безопасность короля'
 };
 const merge={opening:'position',activity:'position',pawns:'position',ending:'material'};
-const family=e=>e.cause==='endError'?'unknown':merge[e.group]||e.group;
+export const family=e=>e.cause==='endError'?'unknown':merge[e.group]||e.group;
 export const reference={
   version:1,clock:'600',games:350,players:700,perBand:50,range:[600,1299],cap:4,
   method:'Primary cause only. Sum practical losses per family per player-game capped at 4, per 100 decisions. Linear fit of seven equal-weight bands. Exploratory 95% percentile interval by game within band, 4000 resamples.',
@@ -79,16 +79,23 @@ export function personal(entries,rating=null){
   const recent=list.slice(0,20),priorities=repeatStats(recent);
   const out={games:recent.length,priorities,benchmark:null,reason:'control'};
   const timed=list.filter(x=>x.eligible&&Number.isFinite(x.rating));
-  if(!timed.length)return out;
-  const band=Math.floor((rating??timed[0].rating)/100)*100;
+  const knownRating=Number.isFinite(rating)?rating:timed[0]?.rating;
+  if(!Number.isFinite(knownRating))return out;
+  const band=Math.floor(knownRating/100)*100;
   if(!(band>=600&&band<=1200))return {...out,reason:'outside'};
   const matched=timed.filter(x=>Math.floor(x.rating/100)*100===band).slice(0,20);
   const sample=scores(matched.map(x=>x.row));
   const trend=reference.awareness;
   const current=trend.mean+(band/100-9)*trend.slope,next=band<1200?current+trend.slope:null;
-  const b={band,games:matched.length,decisions:sample.decisions,current,next,observed:sample.rates.awareness};
+  const currentMean=trend.rates[(band-reference.range[0])/100];
+  const ready=matched.length>=10&&sample.decisions>=150;
+  const observed=sample.rates.awareness;
+  // The actual mean in the player's group and the smoothed next-band
+  // target have different purposes. Keep the fitted current value as well.
+  const b={band,games:matched.length,decisions:sample.decisions,current,next,observed,
+    currentMean,ready,currentDelta:ready?observed-currentMean:null,referenceGames:reference.perBand};
   out.benchmark=b;
-  out.reason=next===null?'upperBound':matched.length<10||sample.decisions<150?'sample':
+  out.reason=next===null?'upperBound':!ready?'sample':
     b.observed<=next?'within':'noRepeat';
   if(out.reason==='noRepeat'){
     const focus=repeatStats(matched).find(p=>p.family==='awareness'&&p.support==='persistent');

@@ -1,7 +1,7 @@
 import { openingCatalog, showOpenings, phaseOf } from './openings.js?v=3';
 import { migrateIdentity, setIdentity, ratingSnapshot, currentRating, RATING_MODES,
-  summarizeAccuracy, summarizeLengths, summarizeResults, resultOf, makeProfileExport } from './profile-data.js?v=3';
-import { prepareWeaknesses, renderWeaknesses, mergeWeaknessCache } from './weaknesses-profile.js?v=3';
+  summarizeAccuracy, summarizeLengths, summarizeResults, resultOf, makeProfileExport } from './profile-data.js?v=4';
+import { prepareWeaknesses, renderWeaknesses, mergeWeaknessCache } from './weaknesses-profile.js?v=4';
 import { neutralCommentCard } from './review-comments.js?v=4';
 import { exportGame } from './game-export.js?v=2';
 import { neutralReview } from './neutral.js?v=5';
@@ -637,6 +637,7 @@ const RES = { w: ['Победа', 'res-w'], l: ['Поражение', 'res-l'], 
 const fdate = t => new Date(t).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
 let profileGames = [], profileLoadId = 0, profileSnapshot = null;
 function updateShareAvailability() {
+  $('openPuzzles').disabled=!profileSnapshot?.weaknesses||profileSnapshot.games!==profileGames||batch.running||ccBusy;
   $('shareProfile').disabled=!(profileSnapshot&&profileSnapshot.games===profileGames&&!ccBusy&&!batch.running);
 }
 function saveStyle(g) {
@@ -645,7 +646,7 @@ function saveStyle(g) {
 async function openProfile(fromSync) {
   const loadId = ++profileLoadId;
   const current = () => loadId === profileLoadId && $('profile').classList.contains('active');
-  profileSnapshot = null; $('shareProfile').disabled = true;
+  profileSnapshot = null; $('shareProfile').disabled = true; $('openPuzzles').disabled=true;
   if(fromSync!==true||document.activeElement!==$('ccNick')) $('ccNick').value=cfg.ccNick||(cfg.nick==='Игрок'?'':cfg.nick);
   renderRatings();
   if (fromSync !== true) setTimeout(() => ccSync(false), 0);
@@ -762,6 +763,23 @@ function escapeHtml(value) {
 }
 $('openProfile').onclick=()=>openProfile();
 $('openBots').onclick=()=>show('menu');
+let trainer;
+$('openPuzzles').onclick=async()=>{
+  const snap=profileSnapshot;
+  if(!snap?.weaknesses||batch.running||ccBusy)return;
+  $('openPuzzles').disabled=true;
+  try{
+    const {createTrainer}=await import('./puzzle-screen.js?v=2');
+    if(snap!==profileSnapshot||!$('profile').classList.contains('active'))return;
+    trainer??=createTrainer({$,show,Chessground,evaluate:fen=>evalPos(fen,rvJob),
+      cancel:()=>{rvJob++;if(sfKind==='review')sfStop();},back:()=>openProfile(true)});
+    await trainer.open(snap,cfg.ccNick||'');
+  }catch(err){
+    console.warn('puzzles',err);
+    if($('puzzleScreen').classList.contains('active'))$('puzzleFeedback').textContent='Не удалось подготовить задачи.';
+    else $('weaknessStatus').textContent='Не удалось загрузить задачи.';
+  }finally{updateShareAvailability();}
+};
 $('shareProfile').onclick=()=>{
   const snap=profileSnapshot;
   if(!snap||snap.games!==profileGames||ccBusy||batch.running) return;
@@ -1634,12 +1652,16 @@ async function ccSync(manual) {
   const generation=ccGeneration;
   const same=()=>generation===ccGeneration&&nick.toLowerCase()===(cfg.ccNick||'').toLowerCase();
   const base=CC_API+encodeURIComponent(nick.toLowerCase());
+  const previousRapid=currentRating(cfg)?.ratings?.rapid?.rating;
+  let ratingChanged=false;
   ccBusy=true; $('ccSync').disabled=true; updateShareAvailability(); ccMsg('Обновляю профиль…');
   try {
     try {
       const raw=await ccJson(base+'/stats');
       if(!same()) return;
-      cfg.ccRating=ratingSnapshot(nick,raw); save(); renderRatings();
+      cfg.ccRating=ratingSnapshot(nick,raw);
+      ratingChanged=previousRapid!==currentRating(cfg)?.ratings?.rapid?.rating;
+      save(); renderRatings();
     } catch(e) {
       if(!same()) return;
       renderRatings('Не удалось обновить рейтинг: '+ccError(e)+(currentRating(cfg)?'. Показаны последние сохранённые данные.':''));
@@ -1678,9 +1700,12 @@ async function ccSync(manual) {
     }
     cfg.ccLast=newest||Math.floor(Date.now()/1000); cfg.ccChecked=Date.now(); save();
     ccMsg(added?`Добавлено партий: ${added}.`:`Новых партий нет. Проверено: ${new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}`);
-    if(added&&$('profile').classList.contains('active')) await openProfile(true);
+    if((added||ratingChanged)&&$('profile').classList.contains('active')) {ratingChanged=false;await openProfile(true);}
   } catch(e) {
-    if(same()) ccMsg('Не удалось обновить партии: '+ccError(e),true);
+    if(same()) {
+      ccMsg('Не удалось обновить партии: '+ccError(e),true);
+      if(ratingChanged&&$('profile').classList.contains('active'))await openProfile(true);
+    }
   } finally {
     ccBusy=false; $('ccSync').disabled=false;
     if(ccPending) { ccPending=false; if(cfg.ccNick) ccSync(true); }

@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="vendor/chessground.base.css"/>
 <link rel="stylesheet" href="vendor/chessground.brown.css"/>
 <link rel="stylesheet" href="vendor/chessground.cburnett.css"/>
-<link rel="stylesheet" href="style.css?v=4.6"/>
+<link rel="stylesheet" href="style.css?v=4.8"/>
 </head>
 <body>
 <!-- ===== МЕНЮ ===== -->
@@ -28,7 +28,7 @@
 
 <!-- ===== ПРОФИЛЬ ===== -->
 <section id="profile" class="screen active">
-  <div class="topline profile-top"><h1 class="brand">Last Plan</h1><button id="openBots" class="profile-bots">Боты →</button></div>
+  <div class="topline profile-top"><h1 class="brand">Last Plan</h1><div class="profile-actions"><button id="openPuzzles" class="profile-bots" disabled>Задачи</button><button id="openBots" class="profile-bots">Боты →</button></div></div>
   <div class="profile-identity">
     <div class="profile-identity-head"><h2>Профиль</h2><button type="button" id="shareProfile" class="profile-share" disabled>Поделиться профилем</button></div>
     <label class="cclabel" for="ccNick">Ник на Chess.com</label>
@@ -75,6 +75,22 @@
     <button id="wipeBtn" class="ghost danger">Удалить всю историю</button>
     <p id="storageNote" class="note"></p>
   </div>
+</section>
+
+<!-- ===== ЗАДАЧИ ===== -->
+<section id="puzzleScreen" class="screen">
+  <div class="topline"><button class="back" id="leavePuzzles">← Профиль</button><h1>Задачи</h1></div>
+  <label class="puzzle-field" for="puzzleGroup">Группа задач</label>
+  <select id="puzzleGroup" class="opt"></select>
+  <p id="puzzlePrompt" class="puzzle-prompt"></p>
+  <div id="puzzleBoardWrap"><div id="puzzleBoard"></div></div>
+  <div class="grid" id="puzzlePromotion" role="group" aria-label="Превращение пешки" hidden></div>
+  <p id="puzzleFeedback" role="status"></p>
+  <div class="grid puzzle-actions">
+    <button class="opt" id="puzzleRetry">Заново</button>
+    <button class="opt" id="puzzleShow">Решение</button>
+  </div>
+  <button class="primary" id="puzzleNext">Пропустить</button>
 </section>
 
 <!-- ===== ПАРТИЯ ===== -->
@@ -126,6 +142,6 @@
   <div id="rvMoves" class="rvmoves"></div>
 </section>
 
-<script type="module" src="app.js?v=4.9"></script>
+<script type="module" src="app.js?v=5.1"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 import {experiment,enrich,comparison} from './realization.js?v=2';
-import {personal,scores,reference,families} from './priorities.js?v=1';
+import {personal,scores,reference,families} from './priorities.js?v=3';
 // The profile layer owns caching and presentation. Analyses and the game
 // history remain authoritative; the cache can always be regenerated.
 import {WEAKNESS_VERSION,GROUPS,CAUSES,scanWeaknesses,summarizeWeaknesses} from './weaknesses.js?v=8';
@@ -138,23 +138,36 @@ export function renderWeaknesses(node,data,games,onMove){
     }
     if(!player.priorities.length)add(panel,'p','Пока нет повторяющихся причин в разных партиях.','weak-note');
     const target=add(node,'section','','weak-panel');
-    add(target,'h3',b?.next!=null?'Ориентир '+(b.band+100)+'–'+(b.band+199):'Рейтинговый ориентир','weak-heading');
+    add(target,'h3','Рейтинговые ориентиры','weak-heading');
     add(target,'p','Chess.com · 10+0 · тактическая внимательность','weak-note');
-    if(b&&['focus','within','noRepeat'].includes(player.reason)){
-      const values=add(target,'div','','weak-metrics');
-      for(const [name,value] of [['Твой вес',b.observed],['Ориентир',b.next]]){
+    if(b){
+      const values=add(target,'div','','weak-metrics weak-metrics-compare');
+      const currentLabel=b.band+'–'+(b.band+99);
+      const nextLabel=(b.band+100)+'–'+(b.band+199);
+      for(const [name,value,hint] of [
+        ['Твой вес',b.ready?b.observed:null,b.ready?b.games+' парт.':'Мало данных'],
+        [currentLabel,b.currentMean,'Среднее группы'],
+        [nextLabel,b.next,b.next==null?'Нет выборки':'Ориентир роста']
+      ]){
         const cell=add(values,'div','','weak-metric');
-        add(cell,'small',name);add(cell,'strong',number(value,2));
+        add(cell,'small',name);add(cell,'strong',number(value,2));add(cell,'small',hint,'weak-metric-hint');
       }
-      add(target,'p','Вес на 100 решений, меньше — лучше. Учтено '+b.games+' партий.','weak-note');
-      if(b.focus){
-        add(target,'p',b.focus.label,'weak-tip');
-        add(target,'p',b.focus.tip,'weak-note');
-      }else add(target,'p',player.reason==='within'?'По этому показателю ты уже в пределах ориентира.':'Устойчивого повтора конкретной причины пока нет.','weak-note');
-      add(target,'p','Ориентир основан на 350 партиях. Достижение значения не гарантирует повышения рейтинга. Статус рейтинговой игры у старых импортов может быть неизвестен.','weak-note');
-    }else if(player.reason==='sample')add(target,'p','Подходящих партий '+b.games+' из 10, решений '+b.decisions+' из 150. Нужен рапид 10+0 против соперников твоей рейтинговой сотни.','weak-note');
-    else if(player.reason==='upperBound')add(target,'p','Для сравнения с 1300–1399 пока нет выборки.','weak-note');
-    else if(player.reason==='outside')add(target,'p','Рейтинг вне изученного диапазона 600–1299.','weak-note');
+      add(target,'p','Вес на 100 решений, меньше — лучше. По '+b.referenceGames+' партий на сотню.','weak-note');
+      if(b.ready){
+        const delta=b.currentDelta;
+        const desc=Math.abs(delta)<.005?'Твой вес совпадает со средним текущей сотни.':
+          'Твой вес на '+number(Math.abs(delta),2)+(delta>0?' выше':' ниже')+' среднего текущей сотни.';
+        add(target,'p',desc,'weak-compare-result');
+        if(b.focus){
+          add(target,'p',b.focus.label,'weak-tip');
+          add(target,'p',b.focus.tip,'weak-note');
+        }else if(b.next!=null) add(target,'p',player.reason==='within'?'По этому показателю ты уже в пределах ориентира следующей сотни.':'Устойчивого повтора конкретной причины пока нет.','weak-note');
+      }else add(target,'p','Подходящих партий '+b.games+' из 10, решений '+b.decisions+' из 150. Нужен рапид 10+0 против соперников твоей рейтинговой сотни.','weak-note');
+      if(b.next==null)add(target,'p','Для сравнения с 1300–1399 пока нет выборки.','weak-note');
+      const detail=add(target,'details','','weak-explain');
+      add(detail,'summary','Как сравниваются рейтинги','weak-cause-head');
+      add(detail,'p','Среднее текущей сотни взято непосредственно из исследования. Ориентир следующей сотни использует сглаженный тренд по 350 партиям и не гарантирует повышения рейтинга. Статус рейтинговой игры у старых импортов может быть неизвестен.','weak-note');
+    }else if(player.reason==='outside')add(target,'p','Рейтинг вне изученного диапазона 600–1299.','weak-note');
     else add(target,'p','Нужны разобранные партии Chess.com 10+0 с рейтингом обоих игроков в одной сотне.','weak-note');
   }
   if(s.training&&s.realization){

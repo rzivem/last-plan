@@ -424,3 +424,34 @@ h1.brand{letter-spacing:.04em}
 .weak-explain{margin-top:7px}
 .weak-priority .weak-example:last-child{margin-bottom:3px}
 @media(max-width:350px){.weak-metric{padding:8px}.weak-metric strong{font-size:18px}}
+#puzzleBoard{width:100%;aspect-ratio:1/1}
+#puzzleGroup{width:100%;color:inherit;text-align:left}
+#puzzleScreen [hidden]{display:none}
+#puzzlePromotion{margin-top:10px;grid-template-columns:repeat(4,1fr)}
+#puzzleFeedback{min-height:2.8em;line-height:1.4;font-size:14px;overflow-wrap:anywhere}
+#puzzleScreen button:disabled,#openPuzzles:disabled{opacity:.55}
+@media(max-width:370px){.profile-top{gap:5px}.profile-top .profile-bots{padding:9px;font-size:13px}}
+
+/* Training and the two rating comparisons. */
+.profile-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.weak-metrics-compare{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.weak-metrics-compare .weak-metric{padding:9px 7px}
+.weak-metric .weak-metric-hint{margin-top:3px;line-height:1.25}
+.weak-compare-result{margin:8px 0;color:#e8e6e3;font-size:13px;font-weight:500;line-height:1.45}
+#puzzleScreen .topline{margin-bottom:13px}
+#puzzleScreen .topline h1{margin:0}
+.puzzle-field{display:block;color:#a8adb6;font-size:12px;margin:0 0 5px}
+#puzzleGroup{display:block;width:100%;min-height:44px;background:#1f2228;padding:9px 10px;font-size:14px}
+#puzzleGroup:disabled{opacity:.55}
+.puzzle-prompt{margin:14px 0 9px;color:#e8e6e3;font-size:15px;font-weight:600;line-height:1.4}
+#puzzleBoardWrap{width:min(100%,calc(100dvh - 260px));min-width:min(100%,260px);margin:0 auto}
+#puzzleBoard{border-radius:4px;overflow:hidden}
+#puzzleFeedback{margin:10px 0;min-height:44px;padding:9px 11px;background:#1f2228;border-radius:8px;border:1px solid #30343c;color:#c7cdd5}
+#puzzleFeedback:empty{border-color:transparent;background:transparent}
+#puzzleFeedback.puzzle-correct{background:#263427;border-color:#41693a;color:#cbe4bd}
+#puzzleFeedback.puzzle-wrong{background:#35282a;border-color:#775052;color:#efc7c5}
+#puzzleFeedback.puzzle-solution{border-color:#66604e;color:#e2c1a4}
+.puzzle-actions button,#puzzlePromotion button{min-height:44px}
+#puzzleNext{margin-top:9px}
+@media(max-width:350px){.weak-metrics-compare .weak-metric{padding:8px 5px}.weak-metrics-compare .weak-metric strong{font-size:18px}}
+@media(orientation:landscape) and (max-height:500px){#puzzleBoardWrap{width:min(100%,340px)}}
