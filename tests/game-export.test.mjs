@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {Chess} from '../vendor/chess.js';
 import {fixture} from './fixture.mjs';
 import {neutralReview} from '../neutral.js';
-import {exportGame,MOTIFS} from '../game-export.js';
+import {exportGame,exportGames,MOTIFS} from '../game-export.js';
 
 function review(g){
   const c=new Chess();
@@ -60,4 +60,14 @@ test('missing scores, timeout, cancellation, unfinished game and empty events',a
   assert.deepEqual(x.moves[0].stockfish,{before:null,after:null,best:null,multiPV:[]});
   assert.equal(await exportGame(r,()=>false),null);
   r.a.fens[1]='invalid';await assert.rejects(exportGame(r),/mismatch/);
+});
+
+test('batch contains only selected game exports, preserves order and supports cancellation',async()=>{
+  const first=fixture(),second={...fixture(),color:'black',result:'l'};
+  const x=await exportGames([first,second],review);
+  assert.equal(x.schema,'last-plan.games.v1');
+  assert.deepEqual(x.games,[await exportGame(review(first)),await exportGame(review(second))]);
+  let active=true,prepared=0;
+  assert.equal(await exportGames([first,second],g=>{prepared++;return review(g)},()=>active,()=>{active=false}),null);
+  assert.equal(prepared,1);
 });

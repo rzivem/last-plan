@@ -1,5 +1,5 @@
 import {neutralCommentCard} from '../review-comments.js';
-import {exportGame} from '../game-export.js';
+import {exportGame,exportGames} from '../game-export.js';
 import {neutralReview} from '../neutral.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,10 +26,10 @@ const src=readFileSync(new URL('../app.js',import.meta.url),'utf8').replace('con
 const deps={...P,...W,phaseOf:O.phaseOf,openingCatalog:async()=>catalog,
  showOpenings:async(node,games,active)=>{const stats=await O.openingStats(games,catalog,active);if(stats)O.renderOpeningStats(node,stats);return stats;},
  window:{scrollTo(){}},confirm:()=>true};
-const app=Function(...Object.keys(deps),'Chess','SQUARES','Chessground','Maia3','document','localStorage','fetch','styleCache','styleComment','prepareStyle','playerTraits','alert','Worker','navigator','neutralReview','exportGame','neutralCommentCard',
+const app=Function(...Object.keys(deps),'Chess','SQUARES','Chessground','Maia3','document','localStorage','fetch','styleCache','styleComment','prepareStyle','playerTraits','alert','Worker','navigator','neutralReview','exportGame','exportGames','neutralCommentCard',
  src+'\nreturn {goto,neutral:()=>rv.neutral,DB,openReview,openProfile,exportData,importBackup,botMove,cfg,chess,maia,styleAxes,styleComparisons,styleMoveCard,setScores(fn){scoreMoves=fn}}')(
  ...Object.values(deps),Chess,SQUARES,()=>({set(){},setAutoShapes(){}}),maiaStub,document,{getItem(){},setItem(){}},async()=>({json:()=>({p:''})}),
- S.cached,S.commentInfo,S.prepare,S.playerTraits,()=>{},class{constructor(){workers++;throw Error('engine')}},browser,neutralReview,exportGame,neutralCommentCard);
+ S.cached,S.commentInfo,S.prepare,S.playerTraits,()=>{},class{constructor(){workers++;throw Error('engine')}},browser,neutralReview,exportGame,exportGames,neutralCommentCard);
 test('application review, profile, JSON backup, same-batch duplicate and no engine (in-memory DB)',async()=>{
  const a=[fixture()];a[0].id=1;a[0].analysis.whiteCp[a[0].moves.length]=100000;
  Object.assign(app.DB,{all:async()=>structuredClone(a),put:async g=>a.push({...structuredClone(g),id:1}),style:async g=>{a[0].sc=structuredClone(g.sc)},weakness:async g=>{a[0].wc=structuredClone(g.wc)}});
@@ -148,4 +148,42 @@ test('review comment displays matching earlier profile or anomaly, not an unsupp
    assert.ok(!h.includes('style-comment'));
    assert.ok(h.includes('Агрессия ↑'));
  }
+});
+
+test('history selection downloads only analyzed selected games, including mobile second tap',async()=>{
+ const first=fixture(),second=fixture(),third=fixture();
+ for(const [i,g] of [first,second,third].entries()){
+   g.id=i+11; g.date=i+123456;
+   g.analysis.whiteCp[g.moves.length]=100000;
+ }
+ second.color='black';second.result='l';delete third.analysis;
+ const games=[first,second,third];
+ Object.assign(app.DB,{all:async()=>structuredClone(games),put:async()=>{},style:async()=>{},weakness:async()=>{}});
+ await app.openProfile(true);
+ assert.equal(els.get('historyList').innerHTML.match(/class="analysis-check"/g).length,2);
+ els.get('analysisSelect').onclick();
+ els.get('analysisSelectAll').onclick();
+ assert.equal(els.get('analysisExportStatus').textContent,'Выбрано: 2 из 2');
+ const rowClick=i=>els.get('historyList').onclick({target:{closest:()=>({dataset:{i:String(i)}})}});
+ await rowClick(0); // Unanalyzed game, newest in history.
+ assert.equal(els.get('analysisExportStatus').textContent,'Выбрано: 2 из 2');
+ await rowClick(1);
+ assert.equal(els.get('analysisExportStatus').textContent,'Выбрано: 1 из 2');
+ els.get('analysisSelectAll').onclick();
+ const shared=[];
+ browser.canShare=()=>true;browser.share=async payload=>shared.push(payload);
+ browser.userActivation={isActive:false};
+ await els.get('analysisDownload').onclick();
+ assert.equal(els.get('analysisDownload').textContent,'Сохранить JSON');
+ assert.equal(shared.length,0);
+ browser.userActivation.isActive=true;
+ await els.get('analysisDownload').onclick();
+ assert.equal(shared.length,1);
+ const data=JSON.parse(await shared[0].files[0].text());
+ assert.equal(data.schema,'last-plan.games.v1');
+ assert.equal(data.games.length,2);
+ assert.deepEqual(data.games.map(g=>g.player),['b','w']);
+ assert.ok(data.games.every(g=>g.moves.length===first.moves.length));
+ assert.equal(workers,0);
+ els.get('analysisSelect').onclick();
 });

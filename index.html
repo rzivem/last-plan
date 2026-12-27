@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="vendor/chessground.base.css"/>
 <link rel="stylesheet" href="vendor/chessground.brown.css"/>
 <link rel="stylesheet" href="vendor/chessground.cburnett.css"/>
-<link rel="stylesheet" href="style.css?v=4.9"/>
+<link rel="stylesheet" href="style.css?v=5.0"/>
 </head>
 <body>
 <!-- ===== МЕНЮ ===== -->
@@ -55,6 +55,14 @@
       <button id="pgnAdd" class="primary">Добавить и разобрать</button>
     </details>
     <div id="batchBox" class="batch hidden"><button id="batchBtn" class="ghost"></button><div id="batchProg" class="hidden"><div class="rvbar"><i id="batchBar"></i></div><small id="batchText"></small></div></div>
+    <div id="analysisExportTools" class="history-export hidden">
+      <div class="history-export-row">
+        <button type="button" class="chipbtn" id="analysisSelect">Выбрать анализы</button>
+        <button type="button" class="chipbtn hidden" id="analysisSelectAll">Выбрать все</button>
+        <button type="button" class="chipbtn hidden" id="analysisDownload" disabled>Скачать JSON</button>
+      </div>
+      <p class="note hidden" id="analysisExportStatus" role="status"></p>
+    </div>
     <div id="historyList"></div>
   </div>
   <div id="tab-settings" class="hidden">
@@ -110,7 +118,7 @@
   <div id="over" class="hidden">
     <div class="card">
       <div id="overText"></div>
-      <button id="toReview" class="primary">Разбор партии</button>
+      <button id="toReview" class="primary">Разбор</button>
       <button id="rematch" class="ghost">Реванш</button>
       <button id="toMenu" class="ghost">В профиль</button>
     </div>
@@ -118,8 +126,8 @@
 </section>
 
 <!-- ===== РАЗБОР ===== -->
-<section id="review" class="screen">
-  <div class="topline"><button id="closeReview" class="back">← Назад</button><h1>Разбор</h1><button id="rvExport" class="chipbtn" disabled>Скачать JSON</button></div>
+<section id="review" class="screen" aria-label="Разбор партии">
+  <div class="topline"><button id="closeReview" class="back">← Назад</button><button id="rvExport" class="chipbtn" disabled>Скачать JSON</button></div>
   <div id="rvProgress" class="progress hidden"><div id="rvBar"></div><span id="rvText"></span></div>
   <button id="rvRetry" class="ghost hidden">Повторить разбор</button>
   <div id="rvSummary"></div>
@@ -142,6 +150,6 @@
   <div id="rvMoves" class="rvmoves"></div>
 </section>
 
-<script type="module" src="app.js?v=5.2"></script>
+<script type="module" src="app.js?v=5.3"></script>
 </body>
 </html>

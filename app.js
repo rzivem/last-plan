@@ -3,7 +3,7 @@ import { migrateIdentity, setIdentity, ratingSnapshot, currentRating, RATING_MOD
   summarizeAccuracy, summarizeLengths, summarizeResults, resultOf, makeProfileExport } from './profile-data.js?v=5';
 import { prepareWeaknesses, renderWeaknesses, mergeWeaknessCache } from './weaknesses-profile.js?v=5';
 import { neutralCommentCard } from './review-comments.js?v=4';
-import { exportGame } from './game-export.js?v=2';
+import { exportGame, exportGames } from './game-export.js?v=3';
 import { neutralReview } from './neutral.js?v=5';
 import { cached as styleCache, prepare as prepareStyle, playerTraits, commentInfo as styleComment } from './style-v4.js?v=4';
 import { Chessground } from './vendor/chessground.min.js';
@@ -636,6 +636,84 @@ async function recordGame(text, res) {
 const RES = { w: ['Победа', 'res-w'], l: ['Поражение', 'res-l'], d: ['Ничья', 'res-d'] };
 const fdate = t => new Date(t).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
 let profileGames = [], profileLoadId = 0, profileSnapshot = null;
+let analysisSelection = null;
+const canExportAnalysis = g => g?.analysis?.v >= 2 && g.moves?.length > 0;
+function renderAnalysisSelection() {
+  if (!$('analysisExportTools')) return;
+  const state = analysisSelection;
+  const eligible = profileGames.filter(canExportAnalysis).length;
+  $('analysisExportTools').classList.toggle('hidden', !eligible);
+  $('analysisSelect').textContent = state ? 'Отмена' : 'Выбрать анализы';
+  $('analysisSelectAll').classList.toggle('hidden', !state);
+  $('analysisDownload').classList.toggle('hidden', !state);
+  $('analysisExportStatus').classList.toggle('hidden', !state);
+  $('historyList').classList.toggle('selecting-analyses', !!state);
+  if (!state) return;
+  const count = state.selected.size;
+  $('analysisSelectAll').textContent = count === eligible ? 'Снять выбор' : 'Выбрать все';
+  $('analysisSelectAll').disabled = state.busy;
+  $('analysisDownload').disabled = state.busy || !count;
+  $('analysisDownload').textContent = state.ready ? 'Сохранить JSON' : 'Скачать JSON';
+  $('analysisExportStatus').textContent = state.message || ('Выбрано: ' + count + ' из ' + eligible);
+  for (const row of $('historyList').querySelectorAll('.hrow')) {
+    const i = +row.dataset.i, selected = state.selected.has(i);
+    row.classList.toggle('analysis-selected', selected);
+    const input = row.querySelector('.analysis-check');
+    if (input) { input.checked = selected; input.disabled = state.busy; }
+  }
+}
+function toggleAnalysis(i) {
+  const state = analysisSelection;
+  if (!state || state.busy || !canExportAnalysis(profileGames[i])) return;
+  if (state.selected.has(i)) state.selected.delete(i);
+  else state.selected.add(i);
+  state.ready = null; state.message = '';
+  renderAnalysisSelection();
+}
+if ($('analysisSelect')) $('analysisSelect').onclick = () => {
+  analysisSelection = analysisSelection ? null : { selected: new Set(), busy: false, ready: null, message: '' };
+  renderAnalysisSelection();
+};
+if ($('analysisSelectAll')) $('analysisSelectAll').onclick = () => {
+  const state = analysisSelection;
+  if (!state || state.busy) return;
+  const eligible = profileGames.flatMap((g,i) => canExportAnalysis(g) ? [i] : []);
+  state.selected = new Set(state.selected.size === eligible.length ? [] : eligible);
+  state.ready = null; state.message = '';
+  renderAnalysisSelection();
+};
+if ($('analysisDownload')) $('analysisDownload').onclick = async () => {
+  const state = analysisSelection;
+  if (!state || state.busy || !state.selected.size) return;
+  const list = profileGames;
+  const active = () => analysisSelection === state && profileGames === list && $('profile').classList.contains('active');
+  const games = list.filter((g,i) => state.selected.has(i) && canExportAnalysis(g));
+  if (!games.length) return;
+  state.busy = true; state.message = 'Подготовка JSON…'; renderAnalysisSelection();
+  try {
+    if (!state.ready) {
+      const [, catalog] = await Promise.all([bookReady(), openingCatalog()]);
+      if (!active()) return;
+      const data = await exportGames(games, g => {
+        const a = rebuild(g);
+        return {g, a, neutralAt: neutralReview(g, a, fen => BOOK?.has(bookHash(fen)), catalog)};
+      }, active, (d,t) => {
+        if (active()) { state.message = 'Подготовка: ' + d + ' / ' + t; renderAnalysisSelection(); }
+      });
+      if (!data || !active()) return;
+      state.ready = JSON.stringify(data);
+    }
+    state.message = 'Готово: ' + games.length + ' партий';
+    if (navigator.canShare && navigator.userActivation?.isActive === false) return;
+    await saveJson(state.ready, 'last-plan-games-' + new Date().toISOString().slice(0,10) + '.json', 'Last Plan');
+  } catch (e) {
+    console.warn('batch game export', e);
+    if (active()) state.message = 'Не удалось подготовить JSON. ' + e.message;
+  } finally {
+    state.busy = false;
+    if (active()) renderAnalysisSelection();
+  }
+};
 function updateShareAvailability() {
   $('openPuzzles').disabled=!profileSnapshot?.weaknesses||profileSnapshot.games!==profileGames||batch.running||ccBusy;
   $('shareProfile').disabled=!(profileSnapshot&&profileSnapshot.games===profileGames&&!ccBusy&&!batch.running);
@@ -655,6 +733,9 @@ async function openProfile(fromSync) {
   $('playerStyle').textContent = 'Загружаю профиль…';
   $('openingStats').textContent = 'Загружаю…';
   $('weaknessStats').textContent = 'Загружаю…'; $('weaknessStatus').textContent = '';
+  analysisSelection = null;
+  $('analysisExportTools')?.classList.add('hidden');
+  $('historyList').classList.remove('selecting-analyses');
   $('historyList').textContent = 'Загружаю…';
   let list;
   try { list = (await DB.all()).sort((a,b)=>b.date-a.date); }
@@ -696,9 +777,10 @@ async function openProfile(fromSync) {
     const value=g.analysis?.acc?.[g.color==='white'?'w':'b'];
     const acc=Number.isFinite(value)?`<br><small>точность ${value.toFixed(1)}</small>`:g.analysisInvalid?'<br><small>Нужен повторный разбор</small>':'';
     const res=resultOf(g)==='unfinished'?['Не завершена','res-d']:(RES[g.result]||['—','res-d']);
-    return `<div class="hrow" data-i="${i}"><div class="l"><b>${escapeHtml(g.opp?.name||'Соперник')}${g.source==='pgn'?'<span class="tag">PGN</span>':g.source==='chesscom'?'<span class="tag cc">Chess.com</span>':''}</b><small>${fdate(g.date)}${g.clock?' · '+escapeHtml(g.clock):''} · ${g.color==='white'?'белые':'чёрные'} · ${Math.ceil(g.moves.length/2)} ход.</small></div>
+    return `<div class="hrow${canExportAnalysis(g)?' exportable-analysis':''}" data-i="${i}">${canExportAnalysis(g)?'<input type="checkbox" class="analysis-check" aria-label="Выбрать партию"/>':''}<div class="l"><b>${escapeHtml(g.opp?.name||'Соперник')}${g.source==='pgn'?'<span class="tag">PGN</span>':g.source==='chesscom'?'<span class="tag cc">Chess.com</span>':''}</b><small>${fdate(g.date)}${g.clock?' · '+escapeHtml(g.clock):''} · ${g.color==='white'?'белые':'чёрные'} · ${Math.ceil(g.moves.length/2)} ход.</small></div>
       <div class="r"><div><span class="${res[1]}">${res[0]}</span>${acc}</div><button class="del" data-del="${i}" title="Удалить">🗑</button></div></div>`;
   }).join(''):'<div class="empty">Пока ни одной партии. Сыграй — она появится здесь.</div>';
+  renderAnalysisSelection();
   let persisted=false; try { persisted=await navigator.storage?.persisted?.(); } catch {}
   if(!current()) return;
   $('storageNote').textContent='Партии и профиль хранятся в этом браузере на этом устройстве'+
@@ -812,6 +894,11 @@ document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
   $('tab-settings').classList.toggle('hidden', b.dataset.tab !== 'settings');
 });
 $('historyList').onclick = async e => {
+  if (analysisSelection) {
+    const row = e.target.closest('.hrow');
+    if (row) toggleAnalysis(+row.dataset.i);
+    return;
+  }
   const d = e.target.closest('.del');
   if (d) {
     e.stopPropagation();
@@ -1444,7 +1531,7 @@ $('rvExport').onclick = async () => {
       }
     }
     const date = Number.isSafeInteger(review.g.date) ? review.g.date : 'review';
-    await saveJson(review.gameJson, 'last-plan-game-' + date + '.json', 'Разбор партии');
+    await saveJson(review.gameJson, 'last-plan-game-' + date + '.json', 'Last Plan');
   } catch (e) {
     console.warn('game export', e);
     if (rv === review) alert('Не удалось сохранить разбор партии.');

@@ -254,3 +254,21 @@ export async function exportGame(review,active=()=>true) {
   }
   return data;
 }
+
+
+// Keep the individual game objects identical to a normal JSON export.
+// A batch is prepared sequentially, with cancellation before saving any file.
+export async function exportGames(games, makeReview, active=()=>true, progress=()=>{}) {
+  const result={schema:'last-plan.games.v1',games:[]};
+  for (const [i,g] of games.entries()) {
+    if (!active()) return null;
+    const review=makeReview(g);
+    const data=await exportGame(review,active);
+    if (!data || !active()) return null;
+    result.games.push(data);
+    progress(i+1,games.length);
+    // Allow the selection to be cancelled even on runs of short games.
+    await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  return active()?result:null;
+}

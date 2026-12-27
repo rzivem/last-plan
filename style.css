@@ -469,3 +469,16 @@ h1.brand{letter-spacing:.04em}
 .weak-peer-high{color:#e2c1a4}
 .weak-peer-mean{color:#c7cdd5}
 @media(max-width:350px){.weak-peer-row{grid-template-columns:minmax(0,1fr) 48px 58px;gap:5px}}
+
+/* ===== Экспорт выбранных анализов ===== */
+.history-export{margin:0 0 10px}
+.history-export-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.history-export .note{margin:6px 0 0}
+.history-export .chipbtn:disabled{opacity:.45;cursor:default}
+.hrow .analysis-check{display:none;accent-color:#81b64c;width:18px;height:18px;margin:0 10px 0 0;flex:none;cursor:pointer}
+.selecting-analyses .hrow .analysis-check{display:block}
+.selecting-analyses .hrow .del{display:none}
+.selecting-analyses .hrow .l{flex:1;min-width:0;overflow-wrap:anywhere}
+.selecting-analyses .hrow .r{flex:none}
+.selecting-analyses .hrow.analysis-selected{border-color:#6fa84a;background:#263025}
+.selecting-analyses .hrow:not(.exportable-analysis){opacity:.5;cursor:default}
