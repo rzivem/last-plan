@@ -9,10 +9,33 @@ export const families={
 const merge={opening:'position',activity:'position',pawns:'position',ending:'material'};
 export const family=e=>e.cause==='endError'?'unknown':merge[e.group]||e.group;
 export const reference={
-  version:1,clock:'600',games:350,players:700,perBand:50,range:[600,1299],cap:4,
+  version:2,clock:'600',games:350,players:700,perBand:50,range:[600,1299],cap:4,
   method:'Primary cause only. Sum practical losses per family per player-game capped at 4, per 100 decisions. Linear fit of seven equal-weight bands. Exploratory 95% percentile interval by game within band, 4000 resamples.',
-  awareness:{mean:5.69826214,slope:-.54589177,interval:[-.76326,-.33293],rates:[7.57,6.69,6.67,4.67,5.50,4.38,4.40]}
+  awareness:{mean:5.69826214,slope:-.54589177,interval:[-.76326,-.33293],rates:[7.57,6.69,6.67,4.67,5.50,4.38,4.40]},
+  familyRates:{
+    awareness:[7.57,6.69,6.67,4.67,5.5,4.38,4.4],
+    tactics:[5.38,4.07,4.95,3.7,5.69,3.93,3.62],
+    position:[2.39,1.43,2.49,1.68,1.67,1.41,1.8],
+    material:[1.79,1.52,1.82,1.95,1.93,1.3,0.89],
+    king:[1.21,0.92,1.07,0.51,1.16,1.12,0.85]
+  },
+  decisions:[2978,3252,3123,3315,3155,3662,3582]
 };
+// The closest measured group can differ from the fitted trend when band
+// means fluctuate. Do not extrapolate beyond the researched interval.
+export function nearestAwareness(observed){
+  if(!Number.isFinite(observed)||observed<0)return null;
+  const {awareness:{rates,mean,slope},range}=reference;
+  const rows=rates.map((value,i)=>{
+    const band=range[0]+100*i;
+    return {band,mean:value,delta:Math.abs(observed-value),fitted:mean+(band/100-9)*slope};
+  });
+  const min=Math.min(...rows.map(r=>r.delta));
+  const nearest=rows.filter(r=>Math.abs(r.delta-min)<1e-8).map(({band,mean,delta})=>({band,mean,delta}));
+  const fitted=rows.reduce((best,row)=>Math.abs(row.fitted-observed)<Math.abs(best.fitted-observed)?row:best);
+  const scope=observed<Math.min(...rates)?'below':observed>Math.max(...rates)?'above':'within';
+  return {nearest,trendBand:fitted.band,scope};
+}
 const tips={
   ignoredThreat:'После хода соперника проверь, какая фигура осталась под ударом.',
   hanging:'Перед ходом проверь, может ли соперник выгодно взять фигуру на новом поле.',
@@ -94,6 +117,16 @@ export function personal(entries,rating=null){
   // target have different purposes. Keep the fitted current value as well.
   const b={band,games:matched.length,decisions:sample.decisions,current,next,observed,
     currentMean,ready,currentDelta:ready?observed-currentMean:null,referenceGames:reference.perBand};
+  const idx=(band-reference.range[0])/100;
+  const familyComparisons=Object.fromEntries(Object.keys(families).map(k=>{
+    const mean=reference.familyRates[k][idx],value=sample.rates[k];
+    return [k,{mean,observed:value,delta:ready?value-mean:null}];
+  }));
+  const totalMean=Object.values(familyComparisons).reduce((sum,r)=>sum+r.mean,0);
+  const totalObserved=sample.decisions?Object.values(sample.rates).reduce((sum,v)=>sum+v,0):null;
+  b.families=familyComparisons;
+  b.total={mean:totalMean,observed:totalObserved,delta:ready?totalObserved-totalMean:null};
+  b.awarenessMatch=ready?nearestAwareness(observed):null;
   out.benchmark=b;
   out.reason=next===null?'upperBound':!ready?'sample':
     b.observed<=next?'within':'noRepeat';

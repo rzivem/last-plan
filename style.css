@@ -455,3 +455,17 @@ h1.brand{letter-spacing:.04em}
 #puzzleNext{margin-top:9px}
 @media(max-width:350px){.weak-metrics-compare .weak-metric{padding:8px 5px}.weak-metrics-compare .weak-metric strong{font-size:18px}}
 @media(orientation:landscape) and (max-height:500px){#puzzleBoardWrap{width:min(100%,340px)}}
+
+.weak-match{margin:9px 0;padding:10px 11px;background:#282c33;border-radius:8px}
+.weak-match small{display:block;color:#a8adb6;font-size:12px}
+.weak-match strong{display:block;color:#e2c1a4;font-size:21px;font-variant-numeric:tabular-nums;margin:2px 0}
+.weak-peer-compare{margin:14px 0 6px}
+.weak-peer-table{margin-top:7px}
+.weak-peer-row{display:grid;grid-template-columns:minmax(0,1fr) 56px 66px;align-items:center;gap:7px;padding:8px 0;border-bottom:1px solid #30343c;font-size:12px;line-height:1.35}
+.weak-peer-row :is(b,span):not(:first-child){text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.weak-peer-header{color:#a8adb6;font-size:11px;padding-top:3px}
+.weak-peer-row:last-child{font-weight:600}
+.weak-peer-low{color:#b9d7a5}
+.weak-peer-high{color:#e2c1a4}
+.weak-peer-mean{color:#c7cdd5}
+@media(max-width:350px){.weak-peer-row{grid-template-columns:minmax(0,1fr) 48px 58px;gap:5px}}

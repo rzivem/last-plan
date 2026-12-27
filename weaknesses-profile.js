@@ -1,5 +1,5 @@
 import {experiment,enrich,comparison} from './realization.js?v=2';
-import {personal,scores,reference,families} from './priorities.js?v=3';
+import {personal,scores,reference,families} from './priorities.js?v=4';
 // The profile layer owns caching and presentation. Analyses and the game
 // history remain authoritative; the cache can always be regenerated.
 import {WEAKNESS_VERSION,GROUPS,CAUSES,scanWeaknesses,summarizeWeaknesses} from './weaknesses.js?v=8';
@@ -158,11 +158,37 @@ export function renderWeaknesses(node,data,games,onMove){
         const desc=Math.abs(delta)<.005?'Твой вес совпадает со средним текущей сотни.':
           'Твой вес на '+number(Math.abs(delta),2)+(delta>0?' выше':' ниже')+' среднего текущей сотни.';
         add(target,'p',desc,'weak-compare-result');
+        if(b.awarenessMatch){
+          const m=b.awarenessMatch,range=k=>k+'–'+(k+99);
+          const match=add(target,'div','','weak-match');
+          add(match,'small','Ближайшая сотня по внимательности');
+          add(match,'strong',m.nearest.map(r=>range(r.band)).join(' / '));
+          add(match,'p','Средний вес '+m.nearest.map(r=>number(r.mean,2)).join(' / ')+'.','weak-note');
+          if(m.scope!=='within')add(match,'p',m.scope==='below'?'Твой вес ниже всех средних в исследовании.':'Твой вес выше всех средних в исследовании.','weak-note');
+          if(!m.nearest.some(r=>r.band===m.trendBand))add(match,'p','По сглаженному тренду ближе '+range(m.trendBand)+'.','weak-note');
+          add(match,'p','Сходство по одному показателю, не оценка твоего общего рейтинга.','weak-note');
+        }
         if(b.focus){
           add(target,'p',b.focus.label,'weak-tip');
           add(target,'p',b.focus.tip,'weak-note');
         }else if(b.next!=null) add(target,'p',player.reason==='within'?'По этому показателю ты уже в пределах ориентира следующей сотни.':'Устойчивого повтора конкретной причины пока нет.','weak-note');
       }else add(target,'p','Подходящих партий '+b.games+' из 10, решений '+b.decisions+' из 150. Нужен рапид 10+0 против соперников твоей рейтинговой сотни.','weak-note');
+      if(b.families){
+        const section=add(target,'section','','weak-peer-compare');
+        add(section,'h4','Все группы · '+currentLabel,'weak-heading');
+        const grid=add(section,'div','','weak-peer-table');
+        const head=add(grid,'div','','weak-peer-row weak-peer-header');
+        for(const label of ['Группа','Ты','Среднее'])add(head,'span',label);
+        for(const [label,row] of Object.entries(b.families).map(([k,v])=>[families[k],v]).concat([['Сумма по пяти группам',b.total]])){
+          const item=add(grid,'div','','weak-peer-row');
+          add(item,'span',label);
+          const yours=add(item,'b',number(b.ready?row.observed:null,2));
+          if(b.ready&&Math.abs(row.delta)>=.005)yours.className=row.delta<0?'weak-peer-low':'weak-peer-high';
+          add(item,'span',number(row.mean,2),'weak-peer-mean');
+        }
+        add(section,'p','По 100 решений, одинаковый расчёт для тебя и группы. Сумма исключает теорию и неустановленные причины.','weak-note');
+        add(section,'p','Для остальных четырёх групп это описательное сравнение со своей сотней.','weak-note');
+      }
       if(b.next==null)add(target,'p','Для сравнения с 1300–1399 пока нет выборки.','weak-note');
       const detail=add(target,'details','','weak-explain');
       add(detail,'summary','Как сравниваются рейтинги','weak-cause-head');

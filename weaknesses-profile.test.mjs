@@ -110,7 +110,8 @@ test('training panel renders priorities, matched rating guide and navigable exam
  assert.equal(data.summary.player.priorities[0].games,10);
  // Ensure the benchmark rendering is tested separately from the sample threshold.
  data.summary.player.reason='focus';
- Object.assign(data.summary.player.benchmark,{ready:true,observed:7.67,currentMean:6.67,currentDelta:1,
+ const {nearestAwareness}=await import('./priorities.js');
+ Object.assign(data.summary.player.benchmark,{ready:true,observed:4.8,currentMean:6.67,currentDelta:-1.87,awarenessMatch:nearestAwareness(4.8),
    focus:data.summary.player.priorities[0]});
  const node=new Element('div'),calls=[];
  const original=globalThis.document;globalThis.document={createElement:tag=>new Element(tag)};
@@ -120,8 +121,12 @@ test('training panel renders priorities, matched rating guide and navigable exam
   assert.ok(node.all.some(e=>e.textContent==='900–999'));
   assert.ok(node.all.some(e=>e.textContent==='800–899'));
   assert.ok(node.all.some(e=>e.textContent==='6,67'));
-  assert.ok(node.all.some(e=>e.textContent.includes('выше среднего текущей сотни')));
+  assert.ok(node.all.some(e=>e.textContent.includes('ниже среднего текущей сотни')));
   assert.ok(node.all.some(e=>e.textContent==='Практическая значимость'));
+  assert.ok(node.all.some(e=>e.textContent==='Все группы · 800–899'));
+  assert.ok(node.all.some(e=>e.textContent==='Ближайшая сотня по внимательности'));
+  assert.ok(node.all.some(e=>e.textContent.includes('По сглаженному тренду ближе 1100–1199')));
+  assert.ok(node.all.some(e=>e.textContent==='Сумма по пяти группам'));
   const detail=node.all.find(e=>e.className==='weak-priority');
   const btn=detail.all.find(e=>e.className==='weak-example');btn.onclick();
   assert.equal(calls[0][1],5);
@@ -157,4 +162,38 @@ test('highest studied band still displays the current group, without a new targe
   assert.ok(node.all.some(e=>e.textContent.includes('1300–1399 пока нет')));
   assert.ok(node.all.some(e=>e.textContent==='Мало данных'));
  } finally {globalThis.document=original;}
+});
+
+test('nearest attention cohort distinguishes actual observations from fitted trend',async()=>{
+ const {nearestAwareness,reference}=await import('./priorities.js');
+ const m=nearestAwareness(4.8);
+ assert.deepEqual(m.nearest.map(r=>r.band),[900]);
+ assert.equal(m.nearest[0].mean,4.67);
+ assert.equal(m.trendBand,1100);
+ assert.equal(nearestAwareness(0).scope,'below');
+ assert.equal(nearestAwareness(20).scope,'above');
+ assert.equal(nearestAwareness(null),null);
+ assert.deepEqual(reference.familyRates.awareness,reference.awareness.rates);
+});
+test('all five family comparisons and total use the current band and matched sample',async()=>{
+ const {personal,reference,scores,families}=await import('./priorities.js');
+ const entries=Array.from({length:10},(_,i)=>({id:i,date:i,rating:820,eligible:true,row:{decisions:20,errors:[
+  {cause:'fork',group:'awareness',realization:{practicalWeight:1}},
+  {cause:'unknown',group:'unknown',realization:{practicalWeight:20}}
+ ]}}));
+ const a=personal(entries,830).benchmark;
+ assert.equal(a.ready,true);assert.equal(a.awarenessMatch.nearest[0].band,900);
+ assert.equal(a.families.awareness.observed,5);
+ assert.equal(a.families.awareness.mean,6.67);
+ assert.equal(a.families.tactics.mean,4.95);
+ assert.equal(a.families.position.mean,2.49);
+ assert.equal(a.families.material.mean,1.82);
+ assert.equal(a.families.king.mean,1.07);
+ for(const k of Object.keys(families))assert.equal(a.families[k].observed,scores(entries.map(e=>e.row)).rates[k]);
+ assert.equal(a.total.observed,5);
+ assert.equal(a.total.mean, Object.values(reference.familyRates).reduce((s,r)=>s+r[2],0));
+ assert.ok(Object.values(a.families).every(v=>!Object.hasOwn(v,'next')));
+ const few=personal(entries.slice(0,2),830).benchmark;
+ assert.equal(few.awarenessMatch,null);assert.equal(few.total.delta,null);
+ assert.ok(Object.values(few.families).every(r=>r.delta===null));
 });

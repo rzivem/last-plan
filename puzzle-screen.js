@@ -1,5 +1,5 @@
 import {Chess} from './vendor/chess.js';
-import {collectPuzzles,session,families} from './puzzles.js?v=2';
+import {collectPuzzles,session,families} from './puzzles.js?v=3';
 
 export function createTrainer({$,show,Chessground,evaluate,cancel,back}){
   let board,pool=[],run,revision=0;

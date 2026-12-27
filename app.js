@@ -1,7 +1,7 @@
 import { openingCatalog, showOpenings, phaseOf } from './openings.js?v=3';
 import { migrateIdentity, setIdentity, ratingSnapshot, currentRating, RATING_MODES,
-  summarizeAccuracy, summarizeLengths, summarizeResults, resultOf, makeProfileExport } from './profile-data.js?v=4';
-import { prepareWeaknesses, renderWeaknesses, mergeWeaknessCache } from './weaknesses-profile.js?v=4';
+  summarizeAccuracy, summarizeLengths, summarizeResults, resultOf, makeProfileExport } from './profile-data.js?v=5';
+import { prepareWeaknesses, renderWeaknesses, mergeWeaknessCache } from './weaknesses-profile.js?v=5';
 import { neutralCommentCard } from './review-comments.js?v=4';
 import { exportGame } from './game-export.js?v=2';
 import { neutralReview } from './neutral.js?v=5';
@@ -769,7 +769,7 @@ $('openPuzzles').onclick=async()=>{
   if(!snap?.weaknesses||batch.running||ccBusy)return;
   $('openPuzzles').disabled=true;
   try{
-    const {createTrainer}=await import('./puzzle-screen.js?v=2');
+    const {createTrainer}=await import('./puzzle-screen.js?v=3');
     if(snap!==profileSnapshot||!$('profile').classList.contains('active'))return;
     trainer??=createTrainer({$,show,Chessground,evaluate:fen=>evalPos(fen,rvJob),
       cancel:()=>{rvJob++;if(sfKind==='review')sfStop();},back:()=>openProfile(true)});

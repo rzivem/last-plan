@@ -1,5 +1,5 @@
 import {Chess} from './vendor/chess.js';
-import {families,family} from './priorities.js?v=3';
+import {families,family} from './priorities.js?v=4';
 import {CAUSES,chance,assessPosition} from './weaknesses.js?v=8';
 import {see} from './style-v4.js?v=4';
 import {detectNeutral} from './neutral.js?v=5';
