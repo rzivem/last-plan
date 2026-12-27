@@ -79,3 +79,47 @@ test('profile integration defines the section, review start ply and complete sna
   assert.match(html,/id="weaknessStats"/);assert.match(app,/async function openReview\(g, back, startPly/);
   assert.match(app,/profileSnapshot=\{[^\n]*weaknesses/);
 });
+
+test('practical profile survives export, filters other accounts and invalidates on new PV',async()=>{
+ const g={...fixture(),source:'chesscom',nick:'Tester',elo:{w:820,b:843},clock:'10+0'};
+ const a=await prepareWeaknesses([g],{catalog,username:'tester'});
+ assert.equal(a.summary.player.benchmark.band,800);
+ assert.equal(a.summary.player.reason,'sample');
+ assert.equal(a.summary.realization.total.observed,1);
+ const b=await prepareWeaknesses([g],{catalog,username:'another'});
+ assert.equal(b.summary.player.games,0);
+ const key=weaknessCacheKey(g,'abc');
+ g.analysis.pv=[['e2e4']];
+ assert.notEqual(weaknessCacheKey(g,'abc'),key);
+ const out=makeProfileExport({cfg:{},games:[g],weaknesses:a});
+ assert.equal(out.weaknesses.summary.method.experiment.version,2);
+ assert.equal(out.weaknesses.games[0].errors[0].realization.version,2);
+});
+
+test('benchmark uses only same-band Chess.com 10+0 games',async()=>{
+ const good={...fixture(),source:'chesscom',nick:'Tester',elo:{w:820,b:843},clock:'10+0',rated:true};
+ const games=[good,{...good,id:4,elo:{w:820,b:901}},{...good,id:5,rated:false},{...good,id:6,clock:'15+10'},{...good,id:7,source:'bot'}];
+ const {summary}=await prepareWeaknesses(games,{catalog,username:'Tester',rating:830});
+ assert.equal(summary.player.games,5);
+ assert.equal(summary.player.benchmark.games,1);
+ assert.equal(summary.player.benchmark.decisions,summary.decisions/5);
+});
+test('training panel renders priorities, matched rating guide and navigable examples',async()=>{
+ const games=Array.from({length:10},(_,i)=>({...fixture(),id:i+10,date:i+1,source:'chesscom',nick:'Tester',elo:{w:820,b:843},clock:'10+0'}));
+ const data=await prepareWeaknesses(games,{catalog,username:'Tester',rating:830});
+ assert.equal(data.summary.player.priorities[0].games,10);
+ // Ensure the benchmark rendering is tested separately from the sample threshold.
+ data.summary.player.reason='focus';data.summary.player.benchmark.focus=data.summary.player.priorities[0];
+ const node=new Element('div'),calls=[];
+ const original=globalThis.document;globalThis.document={createElement:tag=>new Element(tag)};
+ try {
+  renderWeaknesses(node,data,games,(g,p)=>calls.push([g.id,p]));
+  assert.ok(node.all.some(e=>e.textContent==='Что тренировать'));
+  assert.ok(node.all.some(e=>e.textContent==='Ориентир 900–999'));
+  assert.ok(node.all.some(e=>e.textContent==='Практическая значимость'));
+  const detail=node.all.find(e=>e.className==='weak-priority');
+  const btn=detail.all.find(e=>e.className==='weak-example');btn.onclick();
+  assert.equal(calls[0][1],5);
+  assert.ok(games.some(g=>g.id===calls[0][0]));
+ }finally{globalThis.document=original}
+});

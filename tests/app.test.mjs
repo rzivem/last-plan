@@ -7,19 +7,32 @@ import {readFileSync} from 'node:fs';
 import {fixture} from './fixture.mjs';
 import {Chess,SQUARES} from '../vendor/chess.js';
 import * as S from '../style-v4.js';
+import * as P from '../profile-data.js';
+import * as W from '../weaknesses-profile.js';
+import * as O from '../openings.js';
+const catalog=JSON.parse(readFileSync(new URL('../opening-names.json',import.meta.url),'utf8'));
 const els=new Map(), browser={};
-const element=()=>({classList:{add(){},toggle(){},contains(){return true}},style:{},addEventListener(){},querySelector:()=>element(),querySelectorAll:()=>[],appendChild(){},setAttribute(){}});
-const document={...element(),getElementById(id){if(!els.has(id))els.set(id,element());return els.get(id)},body:element(),createElementNS:element};
+const element=()=>({
+ classList:{add(){},remove(){},toggle(){},contains(){return true}},
+ style:{},addEventListener(){},querySelector:()=>element(),querySelectorAll:()=>[],
+ appendChild(){},append(){},replaceChildren(){},setAttribute(){},scrollIntoView(){},
+ get parentElement(){return element();}
+});
+const document={...element(),getElementById(id){if(!els.has(id))els.set(id,element());return els.get(id)},body:element(),createElement:element,createElementNS:element};
+globalThis.document=document;
 const maiaStub=class {load(){return new Promise(()=>{})}};
 let workers=0;
-const src=readFileSync(new URL('../app.js',import.meta.url),'utf8').replace('const rnd = Math.random;', 'let seed=123; const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);').replace(/^import .*$/gm,'');
-const app=Function('Chess','SQUARES','Chessground','Maia3','document','localStorage','fetch','styleCache','styleComment','prepareStyle','playerTraits','alert','Worker','navigator','neutralReview','exportGame','neutralCommentCard',
+const src=readFileSync(new URL('../app.js',import.meta.url),'utf8').replace('const rnd = Math.random;', 'let seed=123; const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);').replace(/^import[\s\S]*?from ['"][^'"]+['"];\s*/gm,'').replace(/\nopenProfile\(\);\s*$/,'');
+const deps={...P,...W,phaseOf:O.phaseOf,openingCatalog:async()=>catalog,
+ showOpenings:async(node,games,active)=>{const stats=await O.openingStats(games,catalog,active);if(stats)O.renderOpeningStats(node,stats);return stats;},
+ window:{scrollTo(){}},confirm:()=>true};
+const app=Function(...Object.keys(deps),'Chess','SQUARES','Chessground','Maia3','document','localStorage','fetch','styleCache','styleComment','prepareStyle','playerTraits','alert','Worker','navigator','neutralReview','exportGame','neutralCommentCard',
  src+'\nreturn {goto,neutral:()=>rv.neutral,DB,openReview,openProfile,exportData,importBackup,botMove,cfg,chess,maia,styleAxes,styleComparisons,styleMoveCard,setScores(fn){scoreMoves=fn}}')(
- Chess,SQUARES,()=>({set(){},setAutoShapes(){}}),maiaStub,document,{getItem(){},setItem(){}},async()=>({json:()=>({p:''})}),
+ ...Object.values(deps),Chess,SQUARES,()=>({set(){},setAutoShapes(){}}),maiaStub,document,{getItem(){},setItem(){}},async()=>({json:()=>({p:''})}),
  S.cached,S.commentInfo,S.prepare,S.playerTraits,()=>{},class{constructor(){workers++;throw Error('engine')}},browser,neutralReview,exportGame,neutralCommentCard);
 test('application review, profile, JSON backup, same-batch duplicate and no engine (in-memory DB)',async()=>{
- const a=[fixture()];a[0].id=1;
- Object.assign(app.DB,{all:async()=>structuredClone(a),put:async g=>a.push({...structuredClone(g),id:1}),style:async g=>{a[0].sc=structuredClone(g.sc)}});
+ const a=[fixture()];a[0].id=1;a[0].analysis.whiteCp[a[0].moves.length]=100000;
+ Object.assign(app.DB,{all:async()=>structuredClone(a),put:async g=>a.push({...structuredClone(g),id:1}),style:async g=>{a[0].sc=structuredClone(g.sc)},weakness:async g=>{a[0].wc=structuredClone(g.wc)}});
  await app.openReview(a[0],'profile');await app.openReview(a[0],'profile');
  assert.ok(app.neutral().some(x=>x.id==='6.1'));
  assert.match(els.get('rvComments').innerHTML,/data-motif="6.1"/);
@@ -63,14 +76,18 @@ test('application review, profile, JSON backup, same-batch duplicate and no engi
    URL.revokeObjectURL(clicks[0].href);
  } finally {
    globalThis.setTimeout=timer;
-   delete document.createElement;
+   document.createElement=element;
  }
  assert.equal(JSON.stringify(a[0].sc),expected);assert.ok(a[0].sc.me.rows.length);
  const data=await app.exportData();assert.ok(!data.games[0].sc);
  a.length=0;data.games.push(data.games[0]);await app.importBackup(JSON.stringify(data));
  for(let n=0;n<200&&!a[0]?.sc;n++)await new Promise(r=>setTimeout(r,10));
  assert.equal(a.length,1);assert.equal(JSON.stringify(a[0].sc),expected);
- assert.equal(a[0].notes.brush,'green');assert.equal(workers,0);
+ assert.equal(a[0].notes.brush,'green');
+ await app.openProfile(true);
+ assert.equal(a[0].wc.result.version,6);
+ assert.equal(els.get('shareProfile').disabled,false);
+ assert.equal(workers,0);
 });
 // Use real botMove and weights, with deterministic legal candidates and
 // synthetic equal scores. This checks integration, not chess calibration.

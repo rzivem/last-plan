@@ -3,16 +3,17 @@
 // All ply indexes are zero-based, as in neutralReview. Only actual replies
 // may be used as history, never as continuations of hypothetical moves.
 import {Chess} from './vendor/chess.js';
-import {detectNeutral} from './neutral.js?v=4';
-import {see} from './style-v4.js?v=4';
+import {detectNeutral} from './neutral.js?v=5';
+import {see,VAL} from './style-v4.js?v=4';
 import {openingLine,phaseOf} from './openings.js?v=3';
 
-export const WEAKNESS_VERSION=1;
+import {researchCause,variation} from './research-tactics.js?v=2';
+export const WEAKNESS_VERSION=6;
 export const GROUPS={
   awareness:'Тактическая внимательность',tactics:'Реализация тактики',
   opening:'Дебют и развитие',king:'Безопасность короля',pawns:'Пешечная структура',
   activity:'Активность фигур',material:'Материал и размены',ending:'Эндшпиль',
-  unknown:'Причина не установлена'
+  theory:'Дебютный репертуар',unknown:'Причина не установлена'
 };
 // The new 28.15–17 codes are local to this report, not neutral comment IDs.
 export const CAUSES={
@@ -34,12 +35,37 @@ export const CAUSES={
   outpost:['activity','Допущенный форпост коня','14.3'],
   trade:['material','Невыгодный выбор размена','28.11'],
   greedy:['material','Взятие с пропуском мата','28.9'],
+  gambit:['theory','Теоретический гамбит','28.40'],
+  bookOffer:['theory','Предложение материала в теории','28.41'],
   giveaway:['material','Убыточная отдача материала','28.17'],
   opposition:['ending','Потеря оппозиции','19.11'],stalemate:['ending','Пат в выигранной позиции'],
   endError:['ending','Другая ошибка в эндшпиле','28.14'],
+  allowedTrap:['awareness','Нападение без безопасного отхода фигуры','28.18'],
+  missedTrap:['tactics','Упущенная ловушка фигуры','28.19'],
+  allowedIntermezzo:['awareness','Допущенный промежуточный шах','28.20'],
+  missedIntermezzo:['tactics','Упущенный промежуточный шах','28.21'],
+  earlyRecapture:['tactics','Ответное взятие вместо промежуточного шаха','28.22'],
+  lostSequence:['awareness','Потеря материала в варианте движка','28.23'],
+  missedSequence:['tactics','Упущенный выигрыш в варианте движка','28.24'],
+  removedGuard:['awareness','Снятие защиты','28.25'],
+  lostPawn:['material','Потеря пешки','28.26'],
+  allowedRestriction:['awareness','Допущенное нападение на стеснённого ферзя','28.27'],
+  missedRestriction:['tactics','Упущенное нападение на стеснённого ферзя','28.28'],
+  allowedForcedMate:['king','Допущенный форсированный мат','28.30'],
+  missedForcedMate:['tactics','Упущенный форсированный мат','28.31'],
+  unsafeRecapture:['king','Ответное взятие допускает мат','28.32'],
+  allowedMateThreat:['king','Допущенная угроза мата','28.33'],
+  missedMateThreat:['tactics','Упущенная угроза мата','28.34'],
+  checkSequence:['awareness','Потеря материала после серии шахов','28.35'],
+  intermediateCapture:['awareness','Промежуточное взятие с выигрышем материала','28.36'],
+  passedAdvance:['ending','Допущенное продвижение проходной','28.37'],
+  missedAdvance:['ending','Упущенное продвижение проходной','28.38'],
+  kingEntry:['ending','Вторжение короля к пешке','28.39'],
+  pawnLine:['material','Потеря пешки в варианте движка','28.42'],
+  missedPawnLine:['tactics','Упущенный выигрыш пешки в варианте','28.43'],
   unknown:['unknown','Причина не установлена']
 };
-const chance=x=>100/(1+Math.exp(-.00368208*Math.max(-1000,Math.min(1000,x))));
+export const chance=x=>100/(1+Math.exp(-.00368208*Math.max(-1000,Math.min(1000,x))));
 export const weightOf=loss=>Number.isFinite(loss)&&loss>=2?(loss/10)**1.3:0;
 const score=x=>Number.isFinite(x)&&Math.abs(x)<=100000;
 const uci=u=>typeof u==='string'&&/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(u);
@@ -87,16 +113,18 @@ function priorForks(c,optimal,ply){
     if(!double)continue;
     const u=sq(m.from)+dest;
     if(see(fen,u)<0||tactic(events(fen,u,{ply:ply+1}))!=='fork')continue;
-    if(!sameThreat(optimal,u,'fork',ply))result.push(u);
+    if(!sameThreat(optimal,u,'fork',ply,fen))result.push(u);
   }
   return result;
 }
-function sameThreat(optimal,u,kind,ply){
+function sameThreat(optimal,u,kind,ply,actual){
   try{play(new Chess(optimal.fen()),u);}catch{return false;}
+  const net=see(actual,u),alt=see(optimal.fen(),u);
+  if(net!==null&&alt!==null&&net>=0&&(alt<0||net-alt>=3))return false;
   return tactic(events(optimal.fen(),u,{ply:ply+1}))===kind;
 }
 const missed={fork:'missedFork',pin:'missedPin',skewer:'missedSkewer',discovery:'missedDiscovery'};
-export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previous,twoBack,opening=null}){
+export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previous,twoBack,opening=null,bestLine,replyLine}){
   if(!score(cp)||!score(after)||!uci(played)||!uci(best)||!Array.isArray(lines)||
     lines[0]?.[0]!==best||lines[0]?.[1]!==cp)return null;
   const c=new Chess(fen), legal=c._moves();
@@ -122,6 +150,11 @@ export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previ
   if(bestMate)opportunities.add('missedMate');
   if(!bestMate&&bestGain>0)opportunities.add('missedMaterial');
   if(!bestMate&&attack)opportunities.add(missed[attack]);
+  if(bestIds.has('18.7')&&cp>=100&&see(fen,best)>=0)opportunities.add('missedMateThreat');
+  if(phase==='end'&&bestIds.has('19.4')&&cp>=100&&see(fen,best)>=0)opportunities.add('missedAdvance');
+  if(phase==='open'&&bestIds.has('11.1')&&!bestIds.has('21.17')&&legal.some(m=>m.piece==='q'))
+    opportunities.add('queen');
+  if(cp>90000&&cp<99900)opportunities.add('missedForcedMate');
   const base={ply,phase,opening,played,best,reply:answer?.lan??null,loss,weight,
     scoreSource:terminal?'terminal':same?'sameSearch':'nextPosition',
     opportunities:[...opportunities]};
@@ -146,15 +179,40 @@ export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previ
   if(bestMate&&!move.san.endsWith('#'))return result('missedMate','best');
   if(chosen.isStalemate()&&cp>0)return result('stalemate','played');
   if(answer?.san.endsWith('#'))return result(own.has('28.9')?'greedy':'allowedMate','reply');
+  const explain=()=>researchCause({phase,own,enemy,bestIds,fen,move,top,answer,previous,optimal,chosen,cp,value,loss,bestLine,replyLine});
+  const attributed=x=>({...result(x.cause,x.source),detail:x.facts});
+  if(cp>90000||value< -90000){
+    const x=explain();
+    if(x&&x.cause.endsWith('ForcedMate'))return attributed(x);
+  }
   const gain=answer?.captured?see(chosen.fen(),answer.lan):0;
   const gave=see(fen,played);
   const won=move.captured?gave:0;
-  if(answer?.captured&&answer.captured!=='p'&&gain>=3&&preventable.has(answer.to)&&answer.to!==move.to)return result('ignoredThreat','reply');
+  // Compare the entire local exchange, not just the value of the recapture.
+  const recapture=answer?.captured&&(answer.to===move.to||
+    answer.flags.includes('e')&&answer.to[0]+answer.from[1]===move.to);
+  const localLoss=recapture&&gain>0&&gave!==null&&gave<0;
+  let compensated=false;
+  if(localLoss){
+    // openingLine carries the last match forward. Only this exact ply is evidence.
+    if(phase==='open'&&opening?.ply===ply+1){
+      const gambit=/gambit/i.test(opening.name)&&move.piece==='p';
+      return attributed({cause:gambit?'gambit':'bookOffer',source:'played',
+        facts:{name:opening.name,net:gave,reply:answer.lan}});
+    }
+    const pv=variation(chosen.fen(),replyLine,answer.lan);
+    const taken=(VAL[move.captured]||0)+(move.promotion?VAL[move.promotion]-1:0);
+    compensated=!!(pv?.settled&&pv.balance<=taken)||
+      (same&&value>=-100&&cp-value<=50);
+    if(compensated)base.materialContext={net:gave,compensated:true};
+  }
+  if(recapture&&move.captured&&gave===0)base.materialContext={net:0,equalExchange:true};
+  if(answer?.captured&&answer.captured!=='p'&&gain>=3&&preventable.has(answer.to)&&!recapture)return result('ignoredThreat','reply');
   if(answer?.captured&&answer.captured!=='p'&&gain>=3&&
-     (answer.to===move.to||own.has('28.1'))&&!(won>0))
-    return result(move.captured&&answer.to===move.to?'giveaway':'hanging','reply');
+     (recapture?localLoss&&!compensated:own.has('28.1')&&!(won>0)))
+    return result(move.captured&&recapture?'giveaway':'hanging','reply');
   if(bestGain>=3&&won!==null&&won<bestGain&&best!==played)return result('missedMaterial','best');
-  if(counter&&answer&&!sameThreat(optimal,answer.lan,counter,ply))return result(counter,'reply');
+  if(counter&&answer&&(counter!=='fork'||see(chosen.fen(),answer.lan)>=0)&&!sameThreat(optimal,answer.lan,counter,ply,chosen.fen()))return result(counter,'reply');
   if(bestGain>0&&won!==null&&won<bestGain&&best!==played)return result('missedMaterial','best');
   if(attack&&tactic(own)!==attack)return result(missed[attack],'best');
   for(const [id,cause] of [['19.11','opposition'],['28.11','trade'],['28.8','castle'],['16.5','shield'],
@@ -168,8 +226,12 @@ export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previ
   }
   if(answer&&has(enemy,'14.12','14.13','15.6')&&answer.piece==='r')return result('invasion','reply');
   if(answer&&enemy.has('14.3'))return result('outpost','reply');
-  if(answer&&answer.to===move.to&&gain>0&&gave!==null&&gave<0)return result('giveaway','reply');
-  return result(phase==='end'?'endError':'unknown','context');
+  if(localLoss&&!compensated)return result('giveaway','reply');
+  const extra=explain();
+  if(extra)return attributed(extra);
+  const fallback=lineEvidence({fen,played,best,reply,cp,value,loss,lines,bestLine,replyLine});
+  if(fallback?.cause)return attributed(fallback);
+  return {...result('unknown','context'),...fallback};
 }
 
 function validate(c,a,i){
@@ -212,13 +274,21 @@ export async function scanWeaknesses(g,{catalog=null,active=()=>true}={}){
   for(let i=sign===1?0:1;i<n;i+=2){
     if(!active())return null;
     if(!a.best[i])continue;
-    const r=assessPosition({fen:fens[i],played:g.moves[i],best:a.best[i],reply:a.best[i+1],
+    let r;try{r=assessPosition({fen:fens[i],played:g.moves[i],best:a.best[i],reply:a.best[i+1],
       cp:sign*a.whiteCp[i],after:sign*a.whiteCp[i+1],lines:a.mpv[i],ply:i,
-      previous:history[i-1],twoBack:history[i-2],opening:line[i]??null});
+      bestLine:a.pv?.[i],replyLine:a.pv?.[i+1],previous:history[i-1],twoBack:history[i-2],opening:line[i]??null});}
+    catch(e){throw Error(`Партия ${g.id} · ход ${Math.floor(i/2)+1} ${g.color==='white'?'белых':'чёрных'} · слабости: ${e.message}`,{cause:e});}
     if(r){
       decisions++;
       for(const k of r.opportunities)counts[k]=(counts[k]||0)+1;
-      if(r.weight)errors.push(r);
+      if(r.weight){
+        r.position=fens[i].split(' ').slice(0,4).join(' ');
+        const u=r.source==='best'?r.best:r.reply;
+        const board=r.source==='best'?cAt(i):cAt(i+1);
+        function cAt(index){return new Chess(fens[index]);}
+        if(u)r.action=[u,board.get(u.slice(0,2))?.type,board.get(u.slice(2,4))?.type||'-'].join('/');
+        errors.push(r);
+      }
     }
     if(performance.now()-start>12){await pause();start=performance.now();}
   }
@@ -228,19 +298,41 @@ export function summarizeWeaknesses(results){
   const row=()=>({errors:0,games:0,weight:0,lossSum:0,measuredErrors:0,opportunityGames:0});
   const groups=Object.fromEntries(Object.keys(GROUPS).map(k=>[k,row()]));
   const causes=Object.fromEntries(Object.keys(CAUSES).map(k=>[k,row()]));
-  const report={version:WEAKNESS_VERSION,analyzedGames:0,skipped:0,decisions:0,errors:0,totalWeight:0,groups,causes};
+  const report={version:WEAKNESS_VERSION,analyzedGames:0,legacyGames:0,skipped:0,decisions:0,errors:0,totalWeight:0,groups,causes};
+  report.unresolvedByPhase=Object.fromEntries(['open','mid','end'].map(k=>[k,{errors:0,weight:0,unresolved:0,unresolvedWeight:0}]));
+  report.episodes=0;report.recurring=[];
   for(const r of results){
-    if(!r||r.version!==WEAKNESS_VERSION){report.skipped++;continue;}
+    if(!r||![1,2,3,4,5,WEAKNESS_VERSION].includes(r.version)){report.skipped++;continue;}
+    if(r.version<WEAKNESS_VERSION)report.legacyGames++;
     report.analyzedGames++;report.decisions+=r.decisions;
     for(const [k,n] of Object.entries(r.counts)){
       causes[k].opportunities=(causes[k].opportunities||0)+n;
       if(n)causes[k].opportunityGames++;
     }
     const seen=new Set();
+    let last=null;
     for(const e of r.errors){
+      const phase=report.unresolvedByPhase[e.phase];
+      if(phase){
+        phase.errors++;phase.weight+=e.weight;
+        if(e.cause==='unknown'||e.cause==='endError'){phase.unresolved++;phase.unresolvedWeight+=e.weight;}
+      }
+      // Only chain adjacent decisions with the same concrete attack and
+      // target. No statistical discount is applied to the original losses.
+      const key=e.detail?.square&&['allowedTrap','missedTrap','allowedRestriction','missedRestriction'].includes(e.cause)
+        ?[e.cause,e.source==='best'?e.best:e.reply,e.detail.square].join('/') :
+        e.action&&['missedMaterial','missedMate','missedFork','missedPin','missedDiscovery','missedSkewer','fork','ignoredThreat','pin','discovery','invasion'].includes(e.cause)
+        ?[e.cause,e.source,e.action].join('/') : null;
+      if(key&&last?.key===key&&last.plies.at(-1)+2===e.ply){
+        last.plies.push(e.ply);last.weight+=e.weight;
+        if(last.plies.length===2)report.recurring.push(last);
+      }else{
+        report.episodes++;
+        last=key?{key,gameId:r.gameId,color:r.color,plies:[e.ply],weight:e.weight}:null;
+      }
       report.errors++;report.totalWeight+=e.weight;
       if(e.measured)causes[e.cause].measuredErrors++;
-      for(const part of e.allocations)for(const x of [groups[part.group],causes[part.cause]]){
+      for(const part of e.allocations)for(const x of part.cause==='endError'?[groups.unknown,causes.unknown]:[groups[part.group],causes[part.cause]]){
         if(!seen.has(x)){x.games++;seen.add(x);}
         x.weight+=e.weight*part.fraction;x.lossSum+=e.loss;x.errors++;
       }
@@ -268,4 +360,30 @@ export async function analyzeWeaknesses(games,options={}){
     onProgress(results.length,games.length);
   }
   return active()?{results,summary:summarizeWeaknesses(results)}:null;
+}
+
+// A large gap is useful for review, but cannot establish a tactical cause.
+export function lineEvidence({fen,played,best,reply,cp,value,loss,lines,bestLine,replyLine}){
+  if(loss<5||!reply||best===played)return null;
+  if(bestLine&&replyLine){
+    const c=new Chess(fen),m=play(c,played);
+    const good=variation(fen,bestLine,best),bad=variation(c.fen(),replyLine,reply);
+    if(good?.settled&&bad?.settled&&!m.promotion){
+      const net=(VAL[m.captured]||0)-bad.balance;
+      const clean=v=>v.moves.every(x=>!x.promotion&&(!x.captured||x.captured==='p'));
+      if(clean(good)&&clean(bad)&&(!m.captured||m.captured==='p')){
+        const facts={better:good.balance,actual:net,bestLine,replyLine};
+        if(net===-1&&good.balance===0&&value<=-80&&bad.moves.some((x,i)=>!(i%2)&&x.captured))
+          return {cause:'pawnLine',source:'reply',facts};
+        if(good.balance===1&&net===0&&cp>=80&&good.moves.some((x,i)=>!(i%2)&&x.captured))
+          return {cause:'missedPawnLine',source:'best',facts};
+      }
+    }
+  }
+  if(lines?.length>=3&&lines[0][0]===best){
+    const second=Math.max(...lines.slice(1).map(x=>x[1]));
+    if(cp>=-50&&cp<=80&&second<=-150&&value<=-150)return {critical:'defense'};
+    if(cp>=180&&second<=50&&value<=50)return {critical:'advantage'};
+  }
+  return null;
 }

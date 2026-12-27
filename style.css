@@ -405,3 +405,22 @@ h1.brand{letter-spacing:.04em}
 .weak-more[hidden]{display:none}
 .weak-foot{margin-top:9px}
 @media(max-width:350px){.weak-summary,.weak-cause-head{gap:5px}.weak-share{font-size:14px}.weak-cause{padding-left:6px;padding-right:6px}}
+
+/* Training priorities and rating comparison in the existing profile card. */
+.weak-panel{margin-top:12px;padding:12px 0 2px;border-top:1px solid #30343c;min-width:0}
+.weak-heading{margin:0 0 4px;font-size:14px;font-weight:600;color:#e8e6e3}
+.weak-priority{margin:7px 0;padding:0 9px 5px;background:#282c33;border-radius:8px;min-width:0}
+.weak-priority[open]>.weak-cause-head::after,.weak-explain[open]>.weak-cause-head::after,.weak-audit[open]>.weak-summary::after{transform:rotate(225deg);margin-bottom:-3px}
+.weak-tip{color:#e8e6e3;font-size:13px;margin:6px 0;line-height:1.5}
+.weak-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0}
+.weak-metric{background:#282c33;border-radius:8px;padding:9px 10px;min-width:0}
+.weak-metric small{display:block;color:#a8adb6;font-size:11px}
+.weak-metric strong{display:block;color:#e2c1a4;font-size:21px;font-variant-numeric:tabular-nums;font-weight:600;line-height:1.35}
+.weak-family{margin-top:10px}
+.weak-family-head{display:flex;align-items:baseline;gap:6px;justify-content:space-between;margin-bottom:5px;font-size:12px}
+.weak-family-head span{min-width:0}
+.weak-family-head b{font-variant-numeric:tabular-nums;color:#e2c1a4;white-space:nowrap}
+.weak-audit{border-top:1px solid #30343c;margin-top:12px}
+.weak-explain{margin-top:7px}
+.weak-priority .weak-example:last-child{margin-bottom:3px}
+@media(max-width:350px){.weak-metric{padding:8px}.weak-metric strong{font-size:18px}}

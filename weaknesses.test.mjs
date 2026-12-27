@@ -63,7 +63,9 @@ test('black POV, damaged cache, cancellation and empty history',async()=>{
 });
 test('a move allowing a knight fork is counted even if the opponent misses it',()=>{
   const fen='4k3/8/8/8/3n4/8/8/R3K2R w - - 0 1';
-  const p={fen,played:'h1h2',best:'e1d2',reply:'d4c2',cp:0,after:-450,lines:[['e1d2',0]]};
+  const p={fen,played:'h1h3',best:'e1d2',reply:'d4c2',cp:0,after:-450,lines:[['e1d2',0]]};
+  // On h2 the rook can take the checking knight on c2.
+  assert.notEqual(assessPosition({...p,played:'h1h2'}).cause,'fork');
   const r=assessPosition(p);
   assert.equal(r.cause,'fork');
   assert.ok(r.opportunities.includes('fork'));

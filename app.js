@@ -1,10 +1,10 @@
 import { openingCatalog, showOpenings, phaseOf } from './openings.js?v=3';
 import { migrateIdentity, setIdentity, ratingSnapshot, currentRating, RATING_MODES,
-  summarizeAccuracy, summarizeLengths, summarizeResults, resultOf, makeProfileExport } from './profile-data.js?v=2';
-import { prepareWeaknesses, renderWeaknesses, mergeWeaknessCache } from './weaknesses-profile.js?v=1';
+  summarizeAccuracy, summarizeLengths, summarizeResults, resultOf, makeProfileExport } from './profile-data.js?v=3';
+import { prepareWeaknesses, renderWeaknesses, mergeWeaknessCache } from './weaknesses-profile.js?v=3';
 import { neutralCommentCard } from './review-comments.js?v=4';
 import { exportGame } from './game-export.js?v=2';
-import { neutralReview } from './neutral.js?v=4';
+import { neutralReview } from './neutral.js?v=5';
 import { cached as styleCache, prepare as prepareStyle, playerTraits, commentInfo as styleComment } from './style-v4.js?v=4';
 import { Chessground } from './vendor/chessground.min.js';
 import { Chess, SQUARES } from './vendor/chess.js';
@@ -727,7 +727,8 @@ async function openProfile(fromSync) {
     $('weaknessStats').textContent='Считаю слабости по готовым разборам…';
     const catalog=await openingCatalog();
     if(!current()) return;
-    weaknesses=await prepareWeaknesses(list,{catalog,active:current,
+    weaknesses=await prepareWeaknesses(list,{catalog,active:current,username:cfg.ccNick,
+      rating:currentRating(cfg)?.ratings?.rapid?.rating,
       persist:g=>g.id===undefined?Promise.resolve():DB.weakness(g),
       onProgress:(d,t)=>{
         if(!current()) return;
@@ -1080,7 +1081,7 @@ async function evalPos(fen, job) {
         const m = l.match(/score (cp|mate) (-?\d+)/), pv = l.match(/ pv (\S+)/), mp = l.match(/ multipv (\d+)/);
         if (m && pv && legal.has(pv[1])) {
           const cp = m[1] === 'mate' ? (+m[2] > 0 ? 100000 - 100 * +m[2] : -100000 - 100 * +m[2]) : +m[2];
-          if (isScore(cp)) lines[mp ? +mp[1] : 1] = { cp, pv: pv[1] };
+          if (isScore(cp)) lines[mp ? +mp[1] : 1] = { cp, pv: pv[1], line:l.split(' pv ')[1].trim().split(/\s+/).slice(0,7) };
         }
       }
       if (l.startsWith('bestmove')) bm = l.split(/\s+/)[1];
@@ -1092,7 +1093,7 @@ async function evalPos(fen, job) {
         const x = lines[k];
         if (x && !seen.has(x.pv)) { mpv.push([x.pv, x.cp]); seen.add(x.pv); }
       }
-      return { cp: l1.cp, best: bm, cp2: l2 ? l2.cp : null, mpv };
+      return { cp: l1.cp, best: bm, pv:l1.line, cp2: l2 ? l2.cp : null, mpv };
     }
     // Failed acceptance discards the worker before the queue advances.
   }
@@ -1133,7 +1134,7 @@ async function analyzeGame(g, onProg) {
   sfStop();
   const c = new Chess(); const fens = [c.fen()];
   for (const u of g.moves) { c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); fens.push(c.fen()); }
-  const whiteCp = [], best = [], gap = [], mpv = [];
+  const whiteCp = [], best = [], gap = [], mpv = [], pv = [];
   for (let i = 0; i < fens.length; i++) {
     if (job !== rvJob) return null;
     const p = new Chess(fens[i]), stm = p.turn();
@@ -1142,7 +1143,7 @@ async function analyzeGame(g, onProg) {
     else if (p.isDraw() || p.isStalemate()) r = { cp: 0, best: null, mpv: [] };
     else r = await evalPos(fens[i], job);
     if (job !== rvJob || !r) return null;
-    whiteCp.push(stm === 'w' ? r.cp : -r.cp); best.push(r.best); mpv.push(r.mpv || []);
+    whiteCp.push(stm === 'w' ? r.cp : -r.cp); best.push(r.best); mpv.push(r.mpv || []); pv.push(r.pv||null);
     gap.push(r.cp2 == null ? 0 : Math.max(0, wpc(r.cp) - wpc(r.cp2)));
     onProg(i + 1, fens.length);
   }
@@ -1154,7 +1155,7 @@ async function analyzeGame(g, onProg) {
   const { accM, acc, ph } = computeAcc(whiteCp, phase, g.moves.length, L);
   const mp = await maiaProbs(g, fens, mpv, job);
   if (job !== rvJob) return null;
-  return { v: ANALYSIS_V, accV: ACC_V, clsV: CLS_V, fens, whiteCp, best, gap, mpv, mp, cls, accM, phase, acc, ph };
+  return { v: ANALYSIS_V, accV: ACC_V, clsV: CLS_V, fens, pv, whiteCp, best, gap, mpv, mp, cls, accM, phase, acc, ph };
 }
 
 let rv = null, rcg = null;
@@ -1232,7 +1233,7 @@ async function openReview(g, back, startPly = g.moves.length) {
   }
 }
 async function storeAnalysis(g, a) {
-  const next = { ...g, analysis: { v: a.v, accV: a.accV, clsV: a.clsV, whiteCp: a.whiteCp, best: a.best, gap: a.gap, mpv: a.mpv, mp: a.mp, cls: a.cls, accM: a.accM, phase: a.phase, acc: a.acc, ph: a.ph } };
+  const next = { ...g, analysis: { v: a.v, accV: a.accV, clsV: a.clsV, pv:a.pv, whiteCp: a.whiteCp, best: a.best, gap: a.gap, mpv: a.mpv, mp: a.mp, cls: a.cls, accM: a.accM, phase: a.phase, acc: a.acc, ph: a.ph } };
   delete next.sc; delete next.wc; delete next.analysisInvalid;
   if (!storedAnalysisValid(next)) throw new Error('Получен неполный разбор.');
   if (g.id !== undefined) await DB.put(next);
@@ -1485,7 +1486,7 @@ async function savePgn(p, color, src = 'pgn', extra = {}) {
   if (dup) return { g: dup, dup: true };
   const g = {
     date: extra.date || date, nick: me, color, clock: tcLabel(p.H.TimeControl), source: src, site: p.H.Site || '',
-    url: extra.url || null, termination: p.H.Termination || '',
+    url: extra.url || null, rated:extra.rated??null, termination: p.H.Termination || '',
     opp: { id: src, name: op, elo: opElo, profile: src },
     elo: p.elo, result: res, resultRaw: R, text,
     moves, san: p.hist.map(m => m.san),
@@ -1669,7 +1670,7 @@ async function ccSync(manual) {
         const white=cg_.white.username.toLowerCase(),black=cg_.black.username.toLowerCase();
         const color=white===nick.toLowerCase()?'white':black===nick.toLowerCase()?'black':null;
         if(!color) continue;
-        const {dup}=await savePgn(p,color,'chesscom',{url:cg_.url,date:cg_.end_time*1000});
+        const {dup}=await savePgn(p,color,'chesscom',{url:cg_.url,date:cg_.end_time*1000,rated:cg_.rated});
         if(!dup) added++;
       } catch {}
       if(!same()) return;
