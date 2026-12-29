@@ -1,3 +1,4 @@
+import {exam,practice,readLevel,series} from './training/level.js?v=1';
 import {Chess} from './vendor/chess.js';
 import {selection,families} from './training/catalog.js?v=1';
 import {trainer} from './training/trainer.js?v=1';
@@ -19,9 +20,10 @@ const themes={fork:'Вилка',pin:'Связка',skewer:'Сквозной уд
  '19.4':'Продвижение проходной','19.12':'Ладья позади проходной','15.3':'Сдвоение ладей','19.1':'Активность короля','19.10':'Оппозиция','14.3':'Форпост'};
 const fmt=ms=>{const s=Math.floor(Math.max(0,ms)/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 export function filtersFor(mode,group='all',level='all',phase='all',multi=false){
+ if(mode==='exam')return {source:'lichess',kind:'tactic',level:'all',group:'all',phase:'all'};
  const filters={group,level:level==='all'?'all':Number(level),phase,multi};
  if(mode==='personal')filters.source='personal';
- else if(mode==='tactic')Object.assign(filters,{source:['lichess','book'],kind:'tactic'});
+ else if(mode==='tactic')Object.assign(filters,{source:['lichess','book','reverse'],kind:'tactic'});
  else if(mode==='strategy')Object.assign(filters,{source:['personal','game','book'],kind:'strategy'});
  else if(mode==='reverse')filters.source='reverse';
  else filters.source=['personal','game','book','lichess','reverse'];
@@ -51,9 +53,27 @@ export function createTrainer({$,show,Chessground,evaluate,cancel,back,getHide=(
    small.textContent={correct:'Решено сразу',total:'Задач начато',time:'Среднее время'}[k];el.append(b,small);return el;
   }));
  }
+ let assessment,rank,rankKey,chosen=0;
+ function rankView(){
+  $('rankValue').textContent=rank.rating?'Твой уровень · '+rank.rating+' из 10':'Уровень пока не определён';
+  $('rankSeries').textContent=assessment?'':rank.ids.length?' · Серия '+rank.ids.length+' из '+series+' на ур. '+rank.level:
+   chosen&&chosen>=rank.rating&&rank.rating<10?' · Для роста нужно '+series+' подряд':'';
+ }
+ function examTask(){
+  run=trainer([assessment.current],{evaluate,hide:true});
+  recorded=false;prompt();
+ }
  function record(status){
   if(recorded||!run?.current)return;
-  recorded=true;stats=recordStats(stats,status,run.elapsed());
+  recorded=true;
+  if(assessment){
+   assessment.answer(status);
+   if(assessment.done)rank={rating:assessment.rating,level:0,ids:[]};
+   progress();
+  }else rank=practice(rank,run.current,status,chosen);
+  try{storage.setItem(rankKey,JSON.stringify(rank))}catch{}
+  rankView();
+  stats=recordStats(stats,status,run.elapsed());
   try{storage.setItem(key,JSON.stringify(stats))}catch{}
   statsView();
  }
@@ -62,6 +82,14 @@ export function createTrainer({$,show,Chessground,evaluate,cancel,back,getHide=(
   message();board?.cancelMove();board?.setAutoShapes([]);time();
  }
  function progress(){
+  if(assessment){
+   const a=assessment;
+   $('puzzleBar').hidden=true;
+   $('puzzleCount').textContent=a.done?'Тест завершён · Твой уровень '+a.rating+' из 10':
+    'Уровень '+run.current.level+' · Задача '+((a.number+3-(recorded?1:0))%4+1)+' из 4 · Ошибки '+a.errors+' из 3';
+   if(a.done)$('puzzleNext').textContent='Пройти ещё раз';
+   return;
+  }
   $('puzzleCount').textContent=pool.length?'Решено в цикле '+run.solved+' из '+pool.length:'';
   $('puzzleBar').hidden=!pool.length;$('puzzleBar').max=pool.length||1;$('puzzleBar').value=run?.solved||0;
  }
@@ -108,21 +136,29 @@ export function createTrainer({$,show,Chessground,evaluate,cancel,back,getHide=(
  }
  async function rebuild(){
   const id=++revision;controller?.abort();controller=new AbortController();
-  if(run?.current){record(run.view().result?.status||'skipped');run.setHidden(true);run.retry()}
+  if(run?.current){run.setHidden(true);run.retry()}
   cancel();run=null;pool=[];solution=null;promotion.hidden=$('puzzleSolution').hidden=true;
   $('puzzleBoardWrap').hidden=$('puzzleBoard').hidden=true;$('puzzleMeta').hidden=true;
   $('puzzleCount').textContent='';$('puzzleBar').hidden=true;buttons(false,false,false);time();
+  assessment=null;
+  const testing=mode.value==='exam';
+  $('puzzleFilters').hidden=testing;$('examInfo').hidden=!testing;
+  if(mode.value==='personal')level.value='all';
+  level.disabled=mode.value==='personal';
+  chosen=testing?0:Number(level.value)||0;rankView();
   const f=filtersFor(mode.value,group.value,level.value,phase.value,multi.checked);
   $('puzzleFilterSummary').textContent=[f.group!=='all'?families[f.group]:'',f.level!=='all'?'Ур. '+f.level:'',f.phase!=='all'?phaseNames[f.phase]:'',f.multi?'Многоходовые':''].filter(Boolean).join(' · ');
   $('puzzlePrompt').textContent='Подбираю задачи…';message();
   try{
    const data=await select({snapshot,username,filters:f,signal:controller.signal});
    if(id!==revision||!active)return;
-   pool=data.pool;run=trainer(pool,{evaluate,priorities:data.priorities,hide:hide.checked});
+   pool=data.pool;
+   if(testing){assessment=exam(pool);examTask();return}
+   run=trainer(pool,{evaluate,priorities:data.priorities,hide:hide.checked});
    recorded=false;prompt();
   }catch(e){
    if(id!==revision||!active)return;
-   $('puzzlePrompt').textContent='Не удалось загрузить задачи';message('Проверь соединение и нажми «Пропустить», чтобы повторить.','wrong');
+   $('puzzlePrompt').textContent='Не удалось загрузить задачи';message('Проверь соединение и нажми «Повторить».','wrong');
    $('puzzleNext').textContent='Повторить';buttons(false,false,true);
   }
  }
@@ -132,17 +168,17 @@ export function createTrainer({$,show,Chessground,evaluate,cancel,back,getHide=(
   const answer=await current.submit(u);
   if(id!==revision||!active||run!==current)return;
   if(answer.status==='continue'){
-   draw();message(answer.san+' · '+answer.answer+' · Продолжай','correct');buttons(true,true,true);time();return;
+   draw();message(answer.san+' · '+answer.answer+' · Продолжай','correct');buttons(!assessment,true,true);time();return;
   }
   if(['illegal','unverified','inactive'].includes(answer.status)){
    message(answer.status==='unverified'?'Нет достоверной оценки. Повтори ход.':'Повтори ход.','pending');
-   draw();buttons(true,true,true);return;
+   draw();buttons(!assessment,true,true);return;
   }
   if(answer.status==='stale')return;
   record(answer.status);progress();meta();draw();time();
   const label={best:'Задача решена',alternative:'Задача решена другим способом',wrong:'Задача не решена. Попробуй ещё раз.'}[answer.status];
   message([answer.san,label,answer.note].filter(Boolean).join(' · '),answer.status==='wrong'?'wrong':'correct');
-  $('puzzleNext').textContent=answer.status==='wrong'?'Пропустить':'Следующая задача';buttons(true,true,true);
+  $('puzzleNext').textContent=assessment?.done?'Пройти ещё раз':'Следующая задача';buttons(!assessment,true,true);
  }
  function showLine(){
   const r=solution?.routes[Number($('puzzleRoute').value)||0];if(!r)return;
@@ -163,13 +199,17 @@ export function createTrainer({$,show,Chessground,evaluate,cancel,back,getHide=(
  for(let k=1;k<=10;k++)level.add(new Option('Уровень '+k,String(k)));
  for(const node of [mode,group,level,phase,multi])node.onchange=rebuild;
  hide.onchange=()=>{setHide(hide.checked);run?.setHideTags(hide.checked);if(run)meta()};
- $('puzzleRetry').onclick=()=>{if(!run?.current)return;record(run.view().result?.status||'retry');resetVisual();run.retry();prompt();buttons(true,true,true)};
- $('puzzleNext').onclick=()=>{if(!run)return rebuild();record(run.view()?.result?.status||'skipped');resetVisual();run.next();recorded=false;prompt()};
+ $('puzzleRetry').onclick=()=>{if(assessment||!run?.current)return;record(run.view().result?.status||'retry');resetVisual();run.retry();prompt();buttons(true,true,true)};
+ $('puzzleNext').onclick=()=>{if(!run||assessment?.done)return rebuild();
+  record(run.view()?.result?.status||'skipped');
+  if(assessment?.done){run.reveal();draw();time();buttons(false,true,true);message('Тест завершён. Твой уровень — '+assessment.rating+' из 10.','solution');return}
+  resetVisual();if(assessment)return examTask();
+  run.next();recorded=false;prompt()};
  $('puzzleShow').onclick=()=>{
   if(!run?.current)return;revision++;cancel();promotion.hidden=true;solution=run.reveal();record(run.view().result?.status||'revealed');meta();time();
   $('puzzleSolution').hidden=false;const route=$('puzzleRoute');route.replaceChildren();
   solution.routes.forEach((r,i)=>route.add(new Option('Вариант '+(i+1)+' · '+r.san[0],String(i))));
-  route.value='0';step=0;showLine();message('Решение','solution');buttons(true,false,true);
+  route.value='0';step=0;showLine();message('Решение','solution');buttons(!assessment,false,true);$('puzzleNext').textContent=assessment?.done?'Пройти ещё раз':'Следующая задача';
  };
  $('puzzleRoute').onchange=()=>{step=0;showLine()};
  $('puzzlePrev').onclick=()=>{if(step>0)step--;showLine()};
@@ -177,12 +217,13 @@ export function createTrainer({$,show,Chessground,evaluate,cancel,back,getHide=(
  function visibility(){run?.setHidden(!!doc.hidden);time()}
  function close(){
   if(!active)return;active=false;controller?.abort();revision++;clearInterval(timer);doc.removeEventListener('visibilitychange',visibility);
-  if(run?.current){record(run.view().result?.status||'skipped');run.setHidden(true);run.retry()}
+  if(run?.current){run.setHidden(true);run.retry()}
   cancel();run=null;board?.destroy();board=null;pool=[];
  }
  $('leavePuzzles').onclick=()=>{close();back()};
  return {close,async open(snap,nick){
   close();active=true;snapshot=snap;username=nick||'';key='last-plan-training-v1:'+username.trim().toLowerCase();
+  rankKey=key+':level';rank=readLevel(storage,rankKey);
   stats=readStats(storage,key);statsView();hide.checked=getHide();show('puzzleScreen');win.scrollTo(0,0);
   doc.addEventListener('visibilitychange',visibility);timer=setInterval(time,250);
   await rebuild();

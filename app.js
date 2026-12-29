@@ -762,7 +762,7 @@ function saveStyle(g) {
 async function openProfile(fromSync) {
   const restore=activeScreen==='profile'?window.scrollY:scrollMemory.get(pane);
   const loadId = ++profileLoadId;
-  const current = () => loadId === profileLoadId && ['profile','menu'].includes(activeScreen);
+  const current = () => loadId === profileLoadId && ['profile','menu','puzzleScreen'].includes(activeScreen);
   profileSnapshot = null; $('openRep').disabled=true; $('shareProfile').disabled = true; $('openPuzzles').disabled=batch.running||ccBusy;
   if(document.activeElement!==$('ccNick')) $('ccNick').value=cfg.ccNick;
   renderRatings();
@@ -908,6 +908,10 @@ function returnFromTool(){
 $('dock').addEventListener('click',e=>{
   const id=e.target.closest('button')?.id;
   if(!id)return;
+  if(activeScreen==='puzzleScreen'){
+    if(id==='openPuzzles'){e.stopPropagation();window.scrollTo(0,0);return}
+    if(id==='openRep')show('profile','homePane');
+  }
   if(activeScreen==='rep'){
     if(id==='openRep'){e.stopPropagation();window.scrollTo(0,0);return}
     if(!$('rep').classList.contains('rootPage')){e.stopPropagation();return}
@@ -954,7 +958,7 @@ $('openPuzzles').onclick=async()=>{
   if(batch.running||ccBusy)return;
   $('openPuzzles').disabled=true;
   try{
-    const {createTrainer}=await import('./puzzle-screen.js?v=7.1');
+    const {createTrainer}=await import('./puzzle-screen.js?v=8');
     if(!$('profile').classList.contains('active')||batch.running||ccBusy)return;
     trainer??=createTrainer({$,show,Chessground,evaluate:fen=>evalPos(fen,rvJob),
       cancel:()=>{rvJob++;if(primarySF.kind==='review')sfStop();},back:()=>{returnFromTool();if(activeScreen==='profile'&&!profileSnapshot)openProfile();},

@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="vendor/chessground.brown.css"/>
 <link rel="stylesheet" href="vendor/chessground.cburnett.css"/>
 <link rel="stylesheet" href="style.css?v=6.3"/>
-<link rel="stylesheet" href="interface.css?v=6.3"/>
+<link rel="stylesheet" href="interface.css?v=6.4"/>
 </head>
 <body>
 <!-- ===== МЕНЮ ===== -->
@@ -102,11 +102,13 @@
 
 <!-- ===== ЗАДАЧИ ===== -->
 <section id="puzzleScreen" class="screen">
-  <div class="topline"><button class="back" id="leavePuzzles">← Назад</button><h1>Задачи</h1></div>
+  <header class="mast"><h1>Задачи</h1><button id="leavePuzzles" data-icon="close" aria-label="Закрыть"></button></header>
+  <div id="puzzleRank"><strong id="rankValue"></strong><span id="rankSeries"></span></div>
   <select id="puzzleMode" class="control" aria-label="Режим задач">
     <option value="adaptive">По твоим слабостям</option><option value="personal">Из моих партий</option>
-    <option value="tactic">Тактика</option><option value="strategy">Стратегия</option><option value="reverse">Обратные задачи · защита</option>
+    <option value="tactic">Тактика и защита</option><option value="strategy">Стратегия</option><option value="exam">Определить уровень</option>
   </select>
+  <p id="examInfo" hidden>По 4 задачи на уровень. Для зачёта нужны 3 верных ответа. Третья ошибка за весь тест завершает проверку. Пропуск и просмотр решения считаются ошибкой.</p>
   <details id="puzzleFilters" class="settings">
     <summary>Фильтры <span id="puzzleFilterSummary" class="note"></span></summary>
     <label class="puzzle-field" for="puzzleGroup">Группа</label><select id="puzzleGroup" class="control"></select>
@@ -206,6 +208,6 @@
 <nav id="dock" aria-label="Разделы">
   <button id="openProfile" data-icon="person">Профиль</button><button id="openBots" data-icon="horse">Боты</button><button id="openGames" data-icon="board">Партии</button><button id="openPuzzles" data-icon="target" disabled>Задачи</button><button id="openRep" data-icon="book" disabled>Дебюты</button>
 </nav>
-<script type="module" src="app.js?v=6.3"></script>
+<script type="module" src="app.js?v=6.4"></script>
 </body>
 </html>
