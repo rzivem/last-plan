@@ -2,7 +2,7 @@ import {Chess} from './vendor/chess.js';
 import {collectPuzzles,session,families} from './puzzles.js?v=3';
 
 export function createTrainer({$,show,Chessground,evaluate,cancel,back}){
-  let board,pool=[],run,revision=0;
+  let board,pool=[],run,revision=0,solved=new Set();
   const group=$('puzzleGroup'),feedback=$('puzzleFeedback'),promotion=$('puzzlePromotion');
   const buttons=(retry,solution,next)=>{
     $('puzzleRetry').disabled=!retry;$('puzzleShow').disabled=!solution;$('puzzleNext').disabled=!next;
@@ -39,7 +39,12 @@ export function createTrainer({$,show,Chessground,evaluate,cancel,back}){
       }}}};
     if(!board)board=Chessground($('puzzleBoard'),config);else board.set(config);
   }
+  function progress(){
+    $('puzzleCount').textContent=run.size?'Решено '+solved.size+' из '+run.size:'';
+    $('puzzleBar').hidden=!run.size;$('puzzleBar').max=run.size||1;$('puzzleBar').value=solved.size;
+  }
   function prompt(){
+    progress();
     const t=run.current;
     $('puzzleBoard').hidden=!t;$('puzzleBoardWrap').hidden=!t;
     $('puzzleNext').textContent='Пропустить';
@@ -57,6 +62,7 @@ export function createTrainer({$,show,Chessground,evaluate,cancel,back}){
       const answer=await run.submit(u,evaluate);
       if(id!==revision||!answer)return;
       if(answer.status==='illegal'){prompt();return;}
+      if(['alternative','best'].includes(answer.status)){solved.add(run.current);progress()}
       message(answer.san+' · '+({best:'Лучший ход',alternative:'Задача решена. Есть более сильный ход.',wrong:'Задача не решена. Попробуй ещё раз.'})[answer.status],answer.status==='wrong'?'wrong':'correct');
       $('puzzleNext').textContent=answer.status==='wrong'?'Пропустить':'Следующая задача';
       buttons(true,true,true);
@@ -66,7 +72,7 @@ export function createTrainer({$,show,Chessground,evaluate,cancel,back}){
       buttons(true,true,true);
     }
   }
-  group.onchange=()=>{reset();run=session(pool,group.value);prompt();};
+  group.onchange=()=>{solved.clear();reset();run=session(pool,group.value);prompt();};
   $('puzzleRetry').onclick=()=>{reset();prompt();};
   $('puzzleNext').onclick=()=>{run.next();reset();prompt();};
   $('puzzleShow').onclick=()=>{
@@ -79,7 +85,7 @@ export function createTrainer({$,show,Chessground,evaluate,cancel,back}){
     reset();run=null;pool=[];board?.destroy();board=null;back();
   };
   return {async open(snapshot,username){
-    reset();const id=revision;
+    solved.clear();reset();const id=revision;
     show('puzzleScreen');window.scrollTo(0,0);
     group.disabled=true;group.replaceChildren();buttons(false,false,false);
     $('puzzleBoard').hidden=true;$('puzzleBoardWrap').hidden=true;$('puzzlePrompt').textContent='Ищу позиции из твоих партий…';

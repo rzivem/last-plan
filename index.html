@@ -2,52 +2,59 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
 <title>Last Plan — шахматы</title>
 <link rel="stylesheet" href="vendor/chessground.base.css"/>
 <link rel="stylesheet" href="vendor/chessground.brown.css"/>
 <link rel="stylesheet" href="vendor/chessground.cburnett.css"/>
-<link rel="stylesheet" href="style.css?v=5.2"/>
+<link rel="stylesheet" href="style.css?v=6.0"/>
+<link rel="stylesheet" href="interface.css?v=6"/>
 </head>
 <body>
 <!-- ===== МЕНЮ ===== -->
 <section id="menu" class="screen">
-  <div class="topline"><button id="openProfile" class="back">← Профиль</button><h1>Боты</h1></div>
-  <div id="maiaLoad">Подготовка нейросети…</div>
-  <div id="bots"></div>
-  <h2>Часы</h2>
-  <div id="clocks" class="grid"></div>
-  <h2>Цвет</h2>
-  <div id="colors" class="grid three">
-    <button data-color="white" class="opt">♔ Белые</button>
-    <button data-color="random" class="opt">🎲 Случайно</button>
-    <button data-color="black" class="opt">♚ Чёрные</button>
-  </div>
-  <button id="start" class="primary">Играть</button>
+  <header class="mast"><h1>Боты</h1><button id="findBot" data-icon="search" aria-label="Поиск"></button><button id="sortBot" data-icon="filter" aria-label="Стиль игры"></button></header>
+  <input id="botSearch" class="control" type="search" placeholder="Имя шахматиста" hidden>
+  <select id="botFilter" class="control" aria-label="Стиль игры" hidden><option value="">Все стили</option><option value="aggr">Атака</option><option value="risk">Риск</option><option value="press">Давление</option><option value="simpl">Упрощение</option><option value="greed">Материал</option><option value="stub">Упорство</option></select>
+  <div class="strip" id="botModes"><button data-mode="all" class="chosen">Все</button><button data-mode="fav">Избранные</button><button data-mode="recent">Недавние</button></div>
+  <div id="bots"></div><div id="maiaLoad">Подготовка нейросети…</div>
+  <dialog id="botSheet" aria-labelledby="botName"><div id="grip"></div>
+    <div class="sheetTools"><button id="favBot" data-icon="star" aria-label="Избранное"></button><button id="closeBot" data-icon="close" aria-label="Закрыть"></button></div>
+    <div class="bio"><div id="portrait"></div><div><h2 id="botName"></h2><span id="botTitle"></span></div></div>
+    <label class="ratingLabel" for="level">Рейтинг<b id="levelText"></b></label><input id="level" type="range" min="0" step="1">
+    <div id="bounds"></div><div id="botChart"></div>
+    <div class="pair"><select id="clocks" aria-label="Контроль времени"></select><select id="colors" aria-label="Цвет"><option value="white">Белые</option><option value="random">Случайно</option><option value="black">Чёрные</option></select></div>
+    <button id="start" class="primary">Играть</button>
+  </dialog>
 </section>
 
 <!-- ===== ПРОФИЛЬ ===== -->
 <section id="profile" class="screen active">
-  <div class="topline profile-top"><h1 class="brand">Last Plan</h1><div class="profile-actions"><button class="profile-bots" id="openRep" disabled>Дебюты</button><button id="openPuzzles" class="profile-bots" disabled>Задачи</button><button id="openBots" class="profile-bots">Боты →</button></div></div>
+  <div id="homePane"><header class="mast"><h1>Last Plan</h1><button id="shareProfile" data-icon="share" aria-label="Поделиться профилем" disabled></button><button id="preferences" data-icon="settings" aria-label="Настройки"></button></header>
   <div class="profile-identity">
-    <div class="profile-identity-head"><h2>Профиль</h2><button type="button" id="shareProfile" class="profile-share" disabled>Поделиться профилем</button></div>
+    <div class="bio"><button id="avatar" aria-label="Настроить профиль"></button><div><h2 id="displayName"></h2><button class="textAction" id="editAccount"></button></div><button id="syncNow" data-icon="refresh" aria-label="Обновить Chess.com"></button></div>
+    <div id="account" hidden>
     <label class="cclabel" for="ccNick">Ник на Chess.com</label>
     <div class="field ccfield"><input id="ccNick" maxlength="40" aria-label="Ник на Chess.com" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Введи ник"/><button type="button" id="ccSync" class="iconbtn" aria-label="Обновить Chess.com" title="Обновить Chess.com">↻</button></div>
-    <div id="ccRatings" class="cc-ratings" aria-label="Рейтинг Chess.com"></div>
+    </div><div id="ccRatings" class="cc-ratings" aria-label="Рейтинг Chess.com"></div>
     <p id="ccRatingStatus" class="note cc-rating-status"></p>
     <p id="ccMsg" class="note" role="status"></p>
   </div>
-  <div id="stats" class="stats"></div>
+  <div id="blocks"><details id="numbers" open><summary>Статистика</summary><div id="stats" class="stats"></div>
   <p id="unfinishedNote" class="note hidden"></p>
-  <div id="playerStyle"></div>
+  <div id="extraStats"></div></details><details id="styleBlock" open><summary>Стиль игры</summary><div id="playerStyle"></div></details>
   <details class="rv-card" id="playerOpenings"><summary>Дебюты</summary>
     <div id="openingStats" aria-live="polite"></div>
   </details>
   <details class="rv-card" id="playerWeaknesses"><summary><span>Слабые стороны</span><small id="weaknessStatus" aria-live="polite"></small></summary>
     <div id="weaknessStats" aria-live="polite"></div>
   </details>
-  <div class="tabs"><button data-tab="history" class="tab sel">История</button><button data-tab="settings" class="tab">Настройки</button></div>
-  <div id="tab-history">
+  <details id="repProgress"><summary>Репертуар</summary><div id="repResume"></div></details></div></div>
+  <div id="tab-history" hidden>
+    <header class="mast"><h1>Партии</h1><button id="syncHistory" data-icon="refresh" aria-label="Синхронизация"></button><button id="filterHistory" data-icon="filter" aria-label="Фильтры"></button></header>
+    <p id="syncInfo" class="note"></p>
+    <input id="searchGames" class="control" type="search" placeholder="Соперник или дебют">
+    <div id="filters" hidden></div>
     <details id="pgnBox" class="pgnbox"><summary>＋ Вставить партию (PGN)</summary>
       <textarea id="pgnText" rows="7" placeholder="Вставь сюда PGN партии с Chess.com или Lichess"></textarea>
       <div id="pgnSide" class="hidden"><p class="note">За кого ты играл в этой партии?</p><div class="grid"><button id="pgnW" class="opt"></button><button id="pgnB" class="opt"></button></div></div>
@@ -63,35 +70,41 @@
       </div>
       <p class="note hidden" id="analysisExportStatus" role="status"></p>
     </div>
-    <div id="historyList"></div>
+    <p class="note" id="noMatches" hidden>По этим фильтрам партий нет.</p><div id="historyList"></div>
   </div>
-  <div id="tab-settings" class="hidden">
+  <div id="tab-settings" hidden>
+    <header class="mast"><h1>Настройки</h1><button id="doneSettings" data-icon="close" aria-label="Закрыть"></button></header>
+    <details class="settings" open><summary>Оформление</summary><h2>Акцент</h2><div id="accents"></div>
+    <h2>Аватар</h2><select class="control" id="photoMode" aria-label="Источник аватара"><option value="auto">Chess.com</option><option value="king">Шахматный король</option><option value="local">Своё изображение</option></select>
+    <input type="file" id="photoFile" accept="image/*" hidden>
+    <h2>Тема доски</h2><div id="themes" class="themes"></div></details>
+    <details class="settings"><summary>Содержимое профиля</summary><div id="layout"></div></details>
+    <details class="settings"><summary>Игра и анализ</summary><div id="reviewPrefs"></div>
     <a href="./research.html" style="display:block;padding:14px 0;color:inherit">Исследования партий ↗</a>
     <label class="toggle"><span>Шкала оценки над доской</span><input type="checkbox" id="setEval"/><i></i></label>
     <label class="selrow"><span>Глубина разбора<small>глубже — точнее, но дольше</small></span>
       <select id="setDepth"><option value="fast">Быстрая · ~0,5 с/ход</option><option value="normal">Обычная · ~1 с/ход</option><option value="deep">Глубокая · ~2,5 с/ход</option></select></label>
-    <h2>Тема доски</h2>
-    <div id="themes" class="themes"></div>
-    <button id="exportBtn" class="ghost">⬇ Экспорт истории и профиля</button>
-    <button id="importBtn" class="ghost">⬆ Импорт из файла</button>
-    <button id="copyBtn" class="ghost">📋 Скопировать копию как текст</button>
+    </details><details class="settings"><summary>Данные и резервные копии</summary>
+    <button id="exportBtn" class="ghost">Экспорт истории и профиля</button>
+    <button id="importBtn" class="ghost">Импорт из файла</button>
+    <button id="copyBtn" class="ghost">Скопировать копию как текст</button>
     <details id="backupBox" class="pgnbox"><summary>＋ Вставить из текста</summary>
       <textarea id="backupText" rows="5" placeholder="Вставь сюда скопированную резервную копию"></textarea>
       <button id="backupImport" class="primary">Импортировать</button>
     </details>
     <input type="file" id="importFile" accept=".json,application/json,application/octet-stream,text/plain" class="hidden"/>
     <button id="wipeBtn" class="ghost danger">Удалить всю историю</button>
-    <p id="storageNote" class="note"></p>
+    <p id="storageNote" class="note"></p></details>
   </div>
 </section>
 
 <!-- ===== ЗАДАЧИ ===== -->
 <section id="puzzleScreen" class="screen">
-  <div class="topline"><button class="back" id="leavePuzzles">← Профиль</button><h1>Задачи</h1></div>
+  <div class="topline"><button class="back" id="leavePuzzles">← Назад</button><h1>Задачи</h1></div>
   <label class="puzzle-field" for="puzzleGroup">Группа задач</label>
   <select id="puzzleGroup" class="opt"></select>
   <p id="puzzlePrompt" class="puzzle-prompt"></p>
-  <div id="puzzleBoardWrap"><div id="puzzleBoard"></div></div>
+  <div id="puzzleCount" class="note"></div><progress id="puzzleBar" hidden></progress><div id="puzzleBoardWrap"><div id="puzzleBoard"></div></div>
   <div class="grid" id="puzzlePromotion" role="group" aria-label="Превращение пешки" hidden></div>
   <p id="puzzleFeedback" role="status"></p>
   <div class="grid puzzle-actions">
@@ -127,25 +140,31 @@
 
 <!-- ===== РАЗБОР ===== -->
 <section id="review" class="screen" aria-label="Разбор партии">
-  <div class="topline"><button id="closeReview" class="back">← Назад</button><button class="chipbtn" id="rvRep" disabled>В репертуар</button><button id="rvExport" class="chipbtn" disabled>Скачать JSON</button></div>
+  <header class="mast"><button id="closeReview" data-icon="back" aria-label="Назад"></button><h1>Разбор партии</h1><button id="reviewMore" data-icon="more" aria-label="Действия"></button></header>
+  <div id="reviewTools" hidden><button class="chipbtn" id="rvRep" disabled>В репертуар</button><button id="rvExport" class="chipbtn" disabled>Скачать JSON</button></div>
+  <div id="versus"></div>
   <div id="rvProgress" class="progress hidden"><div id="rvBar"></div><span id="rvText"></span></div>
   <button id="rvRetry" class="ghost hidden">Повторить разбор</button>
-  <div id="rvSummary"></div>
+  <div id="rvInfo" class="rvinfo"></div>
   <div id="rvComments" class="hidden"></div>
   <div class="boardwrap">
     <div id="rvEval" class="evalbar2"><div class="fill"></div><span class="txt">0.0</span></div>
     <div id="rboard"></div>
   </div>
   <div id="rvGraph" class="rvgraph" title="График шансов — нажми, чтобы перейти к ходу"></div>
-  <div id="rvInfo" class="rvinfo"></div>
+  <div id="graphCaption"><span id="graphReadout"></span><button id="expandGraph" data-icon="expand" aria-label="Размер графика"></button></div>
+  <div id="graphOptions" hidden><button id="graphScale" class="chipbtn">В пешках</button><button id="allEvents" class="chipbtn">Все события</button></div>
+  <div class="strip" id="reviewTabs"><button data-panel="rvSummary">Обзор</button><button data-panel="rvMoves">Ходы</button><button data-panel="errors">Ошибки</button><button data-panel="observations">Стиль</button></div>
+  <div id="rvSummary" hidden></div><div id="errors" hidden></div><div id="observations" hidden></div>
   <div class="drawbar">
-    <button id="arrowMode" class="chipbtn">✏️ Стрелки</button>
+    <button id="arrowMode" class="chipbtn">Стрелки</button>
     <span class="brushes"><button data-brush="green" class="chipbtn on">Зелёная</button><button data-brush="red" class="chipbtn">Красная</button><button data-brush="blue" class="chipbtn">Синяя</button></span>
-    <button id="arrowClear" class="chipbtn">🧹 Убрать</button>
+    <button id="arrowClear" class="chipbtn">Убрать</button>
   </div>
-  <div class="actions nav">
-    <button data-nav="first">⏮</button><button data-nav="prev">◀</button>
-    <button data-nav="next">▶</button><button data-nav="last">⏭</button>
+  <div class="actions nav" id="transport">
+    <button data-nav="first" data-icon="first" aria-label="В начало"></button><button data-nav="prev" data-icon="back" aria-label="Назад"></button>
+    <button id="autoPlay" data-icon="play" aria-label="Воспроизвести"></button>
+    <button data-nav="next" data-icon="next" aria-label="Вперёд"></button><button data-nav="last" data-icon="last" aria-label="В конец"></button>
   </div>
   <div id="rvMoves" class="rvmoves"></div>
 </section>
@@ -156,6 +175,9 @@
   <div id="repWrap" hidden><div id="repBoard"></div></div>
   <div id="repBody"></div>
 </section>
-<script type="module" src="app.js?v=5.6"></script>
+<nav id="dock" aria-label="Разделы">
+  <button id="openProfile" data-icon="person">Профиль</button><button id="openBots" data-icon="horse">Боты</button><button id="openGames" data-icon="board">Партии</button><button id="openPuzzles" data-icon="target" disabled>Задачи</button><button id="openRep" data-icon="book" disabled>Дебюты</button>
+</nav>
+<script type="module" src="app.js?v=6.0"></script>
 </body>
 </html>

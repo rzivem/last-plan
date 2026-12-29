@@ -47,6 +47,7 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
   let version=0,board,writing=false,dirty=false,showEngine=true;
   const active=v=>v===version&&$('rep').classList.contains('active');
   function clear(withBoard=false){
+    $('rep').classList.remove?.('rootPage');
     version++;cancel();board?.setAutoShapes([]);board?.cancelMove();
     top.replaceChildren();body.replaceChildren();wrap.hidden=!withBoard;
     dirty=false;
@@ -187,6 +188,7 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
     }
     const list=queueFor(cards,Date.now(),kind);
     const total=cards.size,seen=[...cards.values()].filter(a=>a.attempts).length;
+    const bar=el(top,'progress');bar.max=total||1;bar.value=seen;
     el(top,'small','Проверено '+seen+' из '+total+' · в подборке '+list.length);
     if(list.length)btn(top,'Повторить · '+Math.min(10,list.length),()=>drill(list.slice(0,10),()=>studyList(kind)),'primary');
     else el(body,'small',kind==='due'?'На сегодня всё. Следующие позиции появятся по расписанию.':'Нет подходящих позиций.');
@@ -256,6 +258,7 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
   async function home(next=tab){
     if(!guard())return;
     const v=clear();tab=next;window.scrollTo(0,0);
+    if(!entry.path)$('rep').classList.add('rootPage');
     exit.textContent='← Назад';exit.onclick=leave;
     picker(top,()=>home());
     const s=row(top);
@@ -304,6 +307,7 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
     }
     const cards=await study(v);
     if(!active(v)||!cards.size)return;
+    const bar=el(studyPanel,'progress');bar.max=cards.size;bar.value=[...cards.values()].filter(a=>a.attempts).length;
     const due=queueFor(cards),weak=queueFor(cards,Date.now(),'weak');
     el(studyPanel,'small','К повторению · '+due.length+'   /   Слабых · '+weak.length);
     if(weak.length)btn(studyPanel,'Повторить слабые варианты',()=>drill(weak.slice(0,10),()=>studyList('weak')),'ghost');
@@ -345,7 +349,14 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
     select(more,{'':'Любой характер',...options(items.flatMap(o=>o.tag.split(' · ')).filter(Boolean))},styleTag,x=>{styleTag=x;render()},'Характер варианта');
     more.open=!!(structure||styleTag);
     const list=el(body,'div');
+    const mini=typeof IntersectionObserver==='function'?new IntersectionObserver(es=>{
+      for(const e of es)if(e.isIntersecting&&e.target.isConnected){
+        mini.unobserve(e.target);
+        import('./interface.js?v=6').then(({miniature})=>{if(active(v))miniature(e.target,e.target.dataset.fen,color)});
+      }
+    }):null;
     function render(){
+      mini?.disconnect();
       list.replaceChildren();
       const sets=new Map(),term=query.trim().toLowerCase();
       for(const o of items){
@@ -367,6 +378,10 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
               if(key(replay(path))!==x.k)throw Error('Версии каталога расходятся');
               preview(path,path.length,()=>home('Каталог'));
             },'item');
+            if(mini){
+              const square=el(b,'span','','miniBoard');
+              square.dataset.fen=x.k;b.prepend(square);mini.observe(square);
+            }
             el(b,'small',[x.type,x.tag,...x.structures].filter(Boolean).join(' · '));
           });
         };
@@ -592,7 +607,7 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
     const c=replay(h.path);
     position(c);boardAt(c,null);
     el(body,'div','Знание · '+fraction(h)+' ('+h.hits+' из '+h.tested+')','hero metric');
-    el(body,'small',[side[h.color],modes[h.mode],h.mode==='practice'?bots.find(b=>b.id===h.bot)?.name:'',policies[h.policy]].filter(Boolean).join(' · '));
+    el(body,'small',[side[h.color],modes[h.mode],h.mode==='practice'?(bots.find(b=>b.id===h.bot)?.name||(/^custom[0-9]+$/.test(h.bot)?'Свой бот '+h.bot.slice(6):'')):'',policies[h.policy]].filter(Boolean).join(' · '));
     el(body,'div','Точность '+percent(h.acc)+' · оценка '+cp(h.cp));
     if(Number.isFinite(h.after))el(body,'small','После отклонения · '+percent(h.after));
     if(h.acc==null)el(body,'small','Недостаточно данных для оценки Stockfish.');
@@ -603,6 +618,9 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
     }
     const r=row(body);
     btn(r,'Повторить',()=>{
+      if(h.mode==='practice'&&!bots.some(b=>b.id===h.bot)){
+        mode=h.mode;policy=h.policy;opponent=preferred;return training(h.path.slice(0,h.start));
+      }
       mode=h.mode;policy=h.policy;opponent=h.bot;
       return start(h.path.slice(0,h.start));
     });

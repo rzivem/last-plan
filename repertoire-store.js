@@ -16,6 +16,7 @@ export async function storage(){
     fn(tx,x=>value=x,msg=>{error=Error(msg);tx.abort()});
   });
   return {
+    close:()=>db.close(),
     list:()=>run(['books'],false,(tx,done)=>{
       tx.objectStore('books').getAll().onsuccess=e=>done(e.target.result);
     }),
