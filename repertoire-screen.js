@@ -106,7 +106,7 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
       if(!dests.get(m.from).includes(m.to))dests.get(m.from).push(m.to);
     }
     const last=c.history({verbose:true}).at(-1);
-    const config={fen:c.fen(),orientation:color,turnColor,check:c.inCheck()?turnColor:false,
+    const config={draggable:{showGhost:false},fen:c.fen(),orientation:color,turnColor,check:c.inCheck()?turnColor:false,
       lastMove:last?[last.from,last.to]:undefined,premovable:{enabled:false},drawable:{enabled:false,visible:true},
       movable:{color:play?turnColor:undefined,free:false,dests,events:{after:(from,to)=>{
         if(!active(v)||!play||writing)return;
@@ -352,7 +352,7 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
     const mini=typeof IntersectionObserver==='function'?new IntersectionObserver(es=>{
       for(const e of es)if(e.isIntersecting&&e.target.isConnected){
         mini.unobserve(e.target);
-        import('./interface.js?v=6').then(({miniature})=>{if(active(v))miniature(e.target,e.target.dataset.fen,color)});
+        import('./interface.js?v=6.2').then(({miniature})=>{if(active(v))miniature(e.target,e.target.dataset.fen,color)});
       }
     }):null;
     function render(){

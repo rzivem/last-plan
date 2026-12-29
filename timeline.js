@@ -1,4 +1,4 @@
-import {icon} from './interface.js?v=6';
+import {icon} from './interface.js?v=6.2';
 const colors={blunder:'#d44441',mistake:'#f39243',miss:'#bb4057',inaccuracy:'#e9be44',great:'#5e9bda',brilliant:'#32c6b3'};
 const errors=['inaccuracy','mistake','blunder','miss'];
 export const graphY=(value,pawns=false)=>pawns?50-Math.max(-50,Math.min(50,value/20)):100-value;

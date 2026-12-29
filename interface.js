@@ -1,4 +1,5 @@
 const paths={
+ undo:'M9 4 3 10l6 6M4 10h10a7 7 0 0 1 7 7v2',
  person:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a8 6 0 0 1 16 0v2Z',
  horse:'M5 21h15C18 16 24 6 12 4L9 2v4L3 13l3 3 6-4C12 16 6 16 5 21ZM10 9h.4',
  board:'M3 3h18v18H3zM9 3v18m6-18v18M3 9h18M3 15h18M5 5h2v2H5zm12 0h2v2h-2zm-6 6h2v2h-2zm-6 6h2v2H5zm12 0h2v2h-2z',
@@ -24,21 +25,48 @@ export function initIcons(){
   document.querySelectorAll('[data-icon]').forEach(n=>n.insertAdjacentHTML('afterbegin',icon(n.dataset.icon)));
 }
 const axes=['aggr','risk','press','simpl','greed','stub'];
+// Paths in a common 32-unit circle keep the marks consistent across iOS and desktop.
+const bang='M-2.65 5h5.3L2 20h-4ZM-2.45 22h4.9v5h-4.9Z';
+const question='M-6 11C-6 2 6 3 6 10c0 4-4 5-4 8v2h-4v-2c0-5 3.8-5.3 3.8-8a1.8 1.8 0 0 0-3.6.9ZM-2.3 22h4.6v5h-4.6Z';
+const mark=(d,x)=>'<path d="'+d+'" transform="translate('+x+' 0)"/>';
+const badges={
+  brilliant:mark(bang,11.8)+mark(bang,20.2),great:mark(bang,16),
+  best:mark('M16 4 19.5 12 28 12.6 21.5 18.5 23.5 27 16 22.4 8.5 27 10.5 18.5 4 12.6 12.5 12Z',0),
+  excellent:mark('M5 14h4v11H5Zm5 0c3-2 5-5 6-9 4 0 4 3 2 8h7q3 0 2 3l-2 8q-.5 2-3 2h-7l-5-2Z',0),
+  good:mark('M4 17l3.8-3.8 5 5L24 7l4 4-15.2 15Z',0),
+  book:mark('M5 7q6-1 10 2v17q-4-3-10-2ZM27 7q-6-1-10 2v17q4-3 10-2Z',0),
+  inaccuracy:mark(question,12)+mark(bang,23),mistake:mark(question,16),
+  miss:mark('M5 9l4-4 7 7 7-7 4 4-7 7 7 7-4 4-7-7-7 7-4-4 7-7Z',0),
+  blunder:mark(question,9.5)+mark(question,22.5),
+  forced:mark('M5 14h14l-5-5 3-3 10 10-10 10-3-3 5-5H5Z',0)
+};
+export function gradeIcon(k){
+  if(!Object.hasOwn(badges,k))return '';
+  return '<svg class="gradeIcon" viewBox="0 0 32 32" aria-hidden="true" fill="currentColor">'+badges[k]+'</svg>';
+}
+let chartId=0;
 export function radar(st,compare){
   const labels=['Агрессия','Риск','Давление','Упрощение','Материал','Упорство'];
   const point=(i,r)=>[170+Math.sin(i*Math.PI/3)*r,112-Math.cos(i*Math.PI/3)*r].map(Math.round);
   const polygon=r=>axes.map((_,i)=>point(i,r)).join(' ');
-  function trace(values,secondary){
-    const pts=axes.map((k,i)=>Number.isFinite(values[k])?point(i,8.5*values[k]):null);
+  const points=values=>axes.flatMap((k,i)=>Number.isFinite(values[k])?[point(i,8.5*values[k])]:[]);
+  const primary=points(st),other=compare?points(compare):[];
+  function trace(pts,secondary){
+    const tag=pts.length===2?'polyline':'polygon';
     return '<g class="'+(secondary?'compare':'mainTrace')+'">'+
-      (pts.every(Boolean)?'<polygon points="'+pts.join(' ')+'"/>':'')+
-      pts.map(p=>p?'<circle cx="'+p[0]+'" cy="'+p[1]+'" r="3"/>':'').join('')+'</g>';
+      (pts.length>=2?'<'+tag+' points="'+pts.join(' ')+'"/>':'')+
+      pts.map(p=>'<circle cx="'+p[0]+'" cy="'+p[1]+'" r="3"/>').join('')+'</g>';
   }
+  // An explicit intersection keeps the common area darker on every accent.
+  const id='sharedStyle'+(++chartId);
+  const overlap=primary.length>=3&&other.length>=3?
+    '<defs><clipPath id="'+id+'"><polygon points="'+primary.join(' ')+'"/></clipPath></defs>'+
+    '<g clip-path="url(#'+id+')" class="sharedArea"><polygon points="'+other.join(' ')+'"/></g>':'';
   return '<svg class="radar" viewBox="0 0 340 224" role="img" aria-label="'+labels.map((l,i)=>l+' '+(st[axes[i]]??'нет данных')).join(', ')+'">'+
     [17,34,51,68,85].map(r=>'<polygon points="'+polygon(r)+'"/>').join('')+
     labels.map((l,i)=>{const [x,y]=point(i,85),[a,b]=point(i,101);
       return '<path d="M170 112L'+x+' '+y+'"/><text x="'+a+'" y="'+(b+5)+'" text-anchor="'+(a<170?'end':a>170?'start':'middle')+'">'+l+(st[axes[i]]==null?' —':'')+'</text>'}).join('')+
-    trace(st,false)+(compare?trace(compare,true):'')+'</svg>';
+    trace(primary,false)+(compare?trace(other,true):'')+overlap+'</svg>';
 }
 const faces={
  tal:[85,243,'Михаил Таль','Атака и риск'],karpov:[237,243,'Анатолий Карпов','Позиционное давление'],
@@ -176,7 +204,10 @@ export function preferences(cfg,save,ratings,refresh){
 export function identity(cfg){
   $('displayName').textContent=cfg.nick;
   $('editAccount').textContent=cfg.ccNick?'@'+cfg.ccNick:'Подключить Chess.com';
-  const n=$('avatar'),p=cfg.ui?.photo;
+  avatarInto($('avatar'),cfg);
+}
+export function avatarInto(n,cfg){
+  const p=cfg.ui?.photo;
   n.innerHTML=icon('king');
   const src=p==='local'?localStorage.getItem('lp-avatar'):p!=='king'&&cfg.avatar?.nick===cfg.ccNick?cfg.avatar.src:null;
   if(!src)return;

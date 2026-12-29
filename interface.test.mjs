@@ -35,3 +35,32 @@ test('unique markup, stable navigation order and no custom editor',()=>{
   assert.deepEqual(ids.slice(-5),['openProfile','openBots','openGames','openPuzzles','openRep']);
   assert.doesNotMatch(html,/Свой бот|>Свои</);
 });
+test('partial style connects known axes without adding scores',()=>{
+  const two=radar({aggr:7,press:5});
+  assert.match(two,/class="mainTrace"><polyline points="[^"]+ [^"]+"\/>/);
+  const three=radar({aggr:7,press:5,greed:3});
+  assert.match(three,/class="mainTrace"><polygon/);
+  assert.equal(three.match(/<circle/g).length,3);
+  assert.doesNotMatch(three,/sharedArea/);
+});
+test('only two closed style polygons produce a clipped overlap',()=>{
+  const a={aggr:7,press:5,greed:3},b={risk:7,stub:5,simpl:3};
+  const chart=radar(a,b),clip=chart.match(/clipPath id="([^"]+)"/)[1];
+  assert.ok(chart.includes('clip-path="url(#'+clip+')" class="sharedArea"'));
+  assert.ok(!radar(a,b).includes(clip+'"'));
+  assert.doesNotMatch(radar({risk:4,aggr:5},b),/sharedArea/);
+});
+test('review grades use distinct vector symbols, with no extra category',async()=>{
+  const {gradeIcon}=await import('./interface.js');
+  const icons=['brilliant','great','best','excellent','good','book','inaccuracy','mistake','miss','blunder','forced'].map(gradeIcon);
+  assert.equal(new Set(icons).size,icons.length);
+  for(const s of icons)assert.match(s,/^<svg .*<path .*<\/svg>$/);
+  assert.equal(gradeIcon('!?'),'');
+});
+test('all interactive boards disable drag ghosts',()=>{
+  for(const file of ['app.js','puzzle-screen.js','repertoire-screen.js']){
+    const s=readFileSync(new URL('./'+file,import.meta.url),'utf8');
+    assert.match(s,/showGhost:\s*false/);
+    assert.doesNotMatch(s,/showGhost:\s*true/);
+  }
+});

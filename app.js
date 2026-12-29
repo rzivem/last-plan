@@ -1,5 +1,5 @@
-import {initIcons,icon,historyView,catalog as setupBots,preferences,identity,statistics,rememberRating,radar} from './interface.js?v=6';
-import {timeline} from './timeline.js?v=6';
+import {initIcons,icon,gradeIcon,face,avatarInto,historyView,catalog as setupBots,preferences,identity,statistics,rememberRating,radar} from './interface.js?v=6.2';
+import {timeline} from './timeline.js?v=6.2';
 import { openingCatalog, showOpenings, phaseOf } from './openings.js?v=4';
 import { migrateIdentity, setIdentity, ratingSnapshot, currentRating, RATING_MODES,
   summarizeAccuracy, summarizeLengths, summarizeResults, resultOf, makeProfileExport } from './profile-data.js?v=5';
@@ -441,7 +441,7 @@ const botSide = () => game.player === 'white' ? 'black' : 'white';
 const cg = Chessground($('board'), {
   animation: { enabled: true, duration: 260 },
   movable: { free: false, showDests: true, events: { after: onUserMove } },
-  draggable: { showGhost: true, distance: 3 },
+  draggable: { showGhost: false, distance: 3 },
   coordinates: true,
   addPieceZIndex: false,
   premovable: { enabled: false },
@@ -469,7 +469,14 @@ function startGame() {
   chess.reset();
   sfStop();
   const o = opp();
-  $('oppName').textContent = `${o.name}`;
+  $('oppName').textContent = o.name;
+  $('opponentFace').innerHTML=face(o.profile);
+  avatarInto($('playerFace'),cfg);
+  $('opponentSide').textContent=game.player==='white'?'Чёрные':'Белые';
+  $('playerSide').textContent=game.player==='white'?'Белые':'Чёрные';
+  $('game').dataset.player=game.player;
+  $('timeControl').textContent=c.min?c.label:'Без часов';
+  $('resultFace').innerHTML=face(o.profile);
   $('myName').textContent = cfg.nick;
   game.opp = o; game.clockLabel = c.label; game.started = Date.now();
   $('evalrow').classList.toggle('hidden', !cfg.evalBar);
@@ -526,12 +533,13 @@ function sync() {
     lastMove: last ? [last.from, last.to] : undefined,
     movable: { color: game.player, dests: mine ? dests() : new Map() },
   });
-  const h = chess.history(); let out = '';
-  for (let i = 0; i < h.length; i += 2)
-    out += `<span><b>${i / 2 + 1}.</b>${h[i]}${h[i + 1] ? ' ' + h[i + 1] : ''}</span>`;
-  $('moves').innerHTML = out; $('moves').scrollLeft = 1e9;
-  const lastEl = $('moves').lastElementChild; if (lastEl) lastEl.classList.add('last');
-  $('status').textContent = !game.active ? '' : (mine ? '' : 'думает…') + (chess.inCheck() ? ' — шах!' : '');
+  $('moves').innerHTML=hist.map((m,i)=>
+    (i%2?'':'<b>'+String(i/2+1)+'.</b>')+'<span class="'+(i===hist.length-1?'last':'')+'">'+m.san+'</span>'
+  ).join('')||'<span class="startHint">Начальная позиция</span>';
+  $('moves').scrollLeft=$('moves').scrollWidth;
+  $('game').dataset.turn=game.active?(mine?'player':'bot'):'over';
+  $('status').textContent=game.active?((mine?'Твой ход':'Бот думает')+(chess.inCheck()?' · Шах':'')):'';
+  $('undo').disabled=!game.active||hist.length<=(game.player==='black'?1:0);
   renderClocks();
 }
 
@@ -589,6 +597,8 @@ function finish(text, res) {
   sfStop();
   sync();
   $('status').textContent = text;
+  $('resultMeta').textContent=game.opp.name+' · '+Math.ceil(chess.history().length/2)+' ход.';
+  $('over').dataset.result=res;
   setTimeout(() => { $('overText').textContent = text; $('over').classList.remove('hidden'); }, 450);
 }
 
@@ -914,7 +924,7 @@ async function openRepertoire(entry={}) {
   if(entry.family)anchor=pane;
   const cancel=()=>{rvJob++;if(primarySF.kind==='review')sfStop();};
   try{
-    const {open}=await import('./repertoire-screen.js?v=6');
+    const {open}=await import('./repertoire-screen.js?v=6.2');
     if(!$(from).classList.contains('active'))return;
     if(batch.running||ccBusy)return;
     cancel();
@@ -943,7 +953,7 @@ $('openPuzzles').onclick=async()=>{
   if(batch.running||ccBusy)return;
   $('openPuzzles').disabled=true;
   try{
-    const {createTrainer}=await import('./puzzle-screen.js?v=7');
+    const {createTrainer}=await import('./puzzle-screen.js?v=7.1');
     if(!$('profile').classList.contains('active')||batch.running||ccBusy)return;
     trainer??=createTrainer({$,show,Chessground,evaluate:fen=>evalPos(fen,rvJob),
       cancel:()=>{rvJob++;if(primarySF.kind==='review')sfStop();},back:()=>{returnFromTool();if(activeScreen==='profile'&&!profileSnapshot)openProfile();},
@@ -1254,11 +1264,11 @@ function ensureAcc(g) {
 const STAR = { g: '★', name: 'Повлиял на стиль' };
 const TRAIT_NAME = k => (TRAITS.find(t => t.k === k) || {}).name || k;
 const CLS = {
-  brilliant: { g: '!!', name: 'Блестящий' }, great: { g: '!', name: 'Замечательный' }, best: { g: '★', name: 'Лучший' },
-  excellent: { g: '✓', name: 'Отличный' }, good: { g: '✓', name: 'Хороший' },
-  book: { g: '📖', name: 'Теоретический' }, forced: { g: '→', name: 'Вынужденный' },
-  inaccuracy: { g: '?!', name: 'Неточность' }, mistake: { g: '?', name: 'Ошибка' }, miss: { g: '✗', name: 'Упущенная возможность' },
-  blunder: { g: '??', name: 'Зевок' },
+  brilliant: { g: gradeIcon('brilliant'), name: 'Блестящий' }, great: { g: gradeIcon('great'), name: 'Замечательный' }, best: { g: gradeIcon('best'), name: 'Лучший' },
+  excellent: { g: gradeIcon('excellent'), name: 'Отличный' }, good: { g: gradeIcon('good'), name: 'Хороший' },
+  book: { g: gradeIcon('book'), name: 'Теоретический' }, forced: { g: gradeIcon('forced'), name: 'Вынужденный' },
+  inaccuracy: { g: gradeIcon('inaccuracy'), name: 'Неточность' }, mistake: { g: gradeIcon('mistake'), name: 'Ошибка' }, miss: { g: gradeIcon('miss'), name: 'Упущенная возможность' },
+  blunder: { g: gradeIcon('blunder'), name: 'Зевок' },
 };
 // В списке ходов и на доске не показываем: отличный, хороший, дебютный, вынужденный (видны только в сводке)
 const reviewUI=timeline($,goto,CLS);

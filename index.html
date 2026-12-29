@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="vendor/chessground.brown.css"/>
 <link rel="stylesheet" href="vendor/chessground.cburnett.css"/>
 <link rel="stylesheet" href="style.css?v=6.1"/>
-<link rel="stylesheet" href="interface.css?v=6"/>
+<link rel="stylesheet" href="interface.css?v=6.2"/>
 </head>
 <body>
 <!-- ===== МЕНЮ ===== -->
@@ -136,22 +136,29 @@
 </section>
 
 <!-- ===== ПАРТИЯ ===== -->
-<section id="game" class="screen">
+<section id="game" class="screen" aria-label="Игра с ботом">
+  <header class="matchHead"><h1>Партия</h1><span id="timeControl"></span></header>
+  <div class="seat rival">
+    <div id="opponentFace" class="seatFace"></div>
+    <div class="seatText"><strong id="oppName"></strong><small id="opponentSide"></small></div>
+    <span id="status" role="status"></span>
+  </div>
   <div id="evalrow"><span id="evaltext">+0.2</span><div id="evalbar"><div id="evalfill"></div></div></div>
-  <div class="pname top"><span id="oppName"></span><span id="status"></span></div>
   <div id="boardbox"><div id="board"></div></div>
-  <div class="under">
-    <span id="myName" class="pname"></span>
+  <div class="seat self">
+    <div id="playerFace" class="seatFace"></div>
+    <div class="seatText"><strong id="myName"></strong><small id="playerSide"></small></div>
     <span id="clockBottom" class="clock"></span>
   </div>
-  <div id="moves"></div>
+  <div id="moves" aria-label="Ходы партии"></div>
   <div class="toolbar">
-    <button id="resign"><span>🏳</span>Сдаться</button>
-    <button id="undo"><span>↶</span>Отменить</button>
+    <button id="undo" data-icon="undo">Отменить ход</button>
+    <button id="resign" data-icon="flag">Сдаться</button>
   </div>
-  <div id="over" class="hidden">
+  <div id="over" class="hidden" role="dialog" aria-modal="true" aria-labelledby="overText">
     <div class="card">
-      <div id="overText"></div>
+      <div id="resultFace"></div>
+      <div id="overText"></div><small id="resultMeta"></small>
       <button id="toReview" class="primary">Разбор</button>
       <button id="rematch" class="ghost">Реванш</button>
       <button id="toMenu" class="ghost">В профиль</button>
@@ -199,6 +206,6 @@
 <nav id="dock" aria-label="Разделы">
   <button id="openProfile" data-icon="person">Профиль</button><button id="openBots" data-icon="horse">Боты</button><button id="openGames" data-icon="board">Партии</button><button id="openPuzzles" data-icon="target" disabled>Задачи</button><button id="openRep" data-icon="book" disabled>Дебюты</button>
 </nav>
-<script type="module" src="app.js?v=6.1"></script>
+<script type="module" src="app.js?v=6.2"></script>
 </body>
 </html>

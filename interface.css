@@ -145,3 +145,95 @@ body:has(dialog[open]){overflow:hidden}
 #botSheet .primary{position:sticky;bottom:0}
 #rep .row.tabsRep .opt.sel,.chipbtn.on,.style-track.high i{border-color:var(--accent)}
 @media(orientation:landscape) and (max-height:500px){#botSheet .primary{position:static}.radar{max-height:52dvh}}
+
+/* Board coordinates follow the actual eight files and ranks at any width. */
+.cg-wrap coords.files{left:0;bottom:0;height:auto;line-height:1;text-align:right;text-transform:lowercase}
+.cg-wrap coords.files coord,.cg-wrap coords.ranks coord{flex:0 0 12.5%;min-width:0;min-height:0;box-sizing:border-box}
+.cg-wrap coords.files coord{padding:0 3px 2px 0}
+.cg-wrap coords.ranks{left:0;top:0;width:auto;line-height:1}
+.cg-wrap coords.ranks coord{transform:none;padding:2px 0 0 3px}
+.cg-wrap piece.ghost{display:none!important}
+.cg-wrap cg-board piece.dragging{filter:none;box-shadow:none}
+#blocks>details:is(#playerWeaknesses,#playerOpenings)>summary::after{
+  border:none;transform:none;width:auto;height:auto;margin:0 0 0 auto;line-height:1
+}
+.radar .mainTrace polyline,.radar .compare polyline{fill:none;stroke-linecap:round}
+.radar .sharedArea polygon{fill:#070d12;fill-opacity:.46;stroke:none}
+.radar .mainTrace polygon,.radar .compare polygon{stroke-linejoin:round}
+
+/* Move grades have fixed semantic colors even when the user changes the accent. */
+#review .g{vertical-align:middle}
+#review .gradeIcon{display:block;width:94%;height:94%;filter:drop-shadow(0 1px .45px #0003)}
+#review .cls-brilliant{background:#1eb9a3}
+#review .cls-great{background:#799fc5}
+#review .cls-best,#review .cls-excellent{background:#82b54d}
+#review .cls-good{background:#99b97a}
+#review .cls-book{background:#d6a57d}
+#review .cls-inaccuracy{background:#ffc43d}
+#review .cls-mistake{background:#ffa354}
+#review .cls-miss{background:#fa7669}
+#review .cls-blunder{background:#f63725}
+#rvSummary .rv-row>span{display:flex;align-items:center;min-width:0}
+#rvSummary .rv-row{grid-template-columns:minmax(0,1.9fr) repeat(2,minmax(60px,1fr))}
+#rvSummary .rv-row>span{overflow-wrap:anywhere}
+
+/* Live game. Keep the action bar clear of the iOS home indicator. */
+#game.screen{
+  --gameTop:max(8px,env(safe-area-inset-top,0px));
+  --gameBottom:max(10px,var(--inset));
+  --seat:44px;
+  max-width:552px;margin:auto;padding:var(--gameTop) 12px var(--gameBottom);
+  gap:12px;justify-content:center;min-height:100vh;min-height:100dvh
+}
+#game .matchHead,#game .seat{display:flex;align-items:center;gap:12px;padding:0 3px}
+.matchHead h1{font:700 26px/1.2 var(--serif);margin:0 auto 0 0}
+#timeControl{border-radius:20px;background:var(--panel);color:var(--muted);padding:6px 13px;font-size:14px;font-variant-numeric:tabular-nums}
+#game .seat{min-height:var(--seat)}
+#game .seatFace{height:var(--seat);width:var(--seat);flex:none;border-radius:50%;display:grid;place-items:center}
+#game .seatFace .face,#resultFace .face,#playerFace img{width:100%;height:100%;border-radius:50%;object-fit:cover}
+#playerFace{background:var(--accent);color:#141618}
+#playerFace>svg{width:65%;height:65%}
+#game[data-turn=player] .self .seatFace,#game[data-turn=bot] .rival .seatFace{outline:2px solid var(--accent);outline-offset:2px}
+.seatText{min-width:0;flex:1}
+.seatText strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:17px}
+.seatText small{display:flex;align-items:center;gap:6px;color:var(--muted);margin-top:3px;font-size:13px}
+.seatText small:before{content:'';width:10px;height:10px;border-radius:50%;border:1px solid #878787;background:#171819}
+#game[data-player=white] #playerSide:before,#game[data-player=black] #opponentSide:before{background:#efefe8}
+#game #status{font-size:13px;font-weight:550;text-align:right;max-width:43%;line-height:1.35}
+#game[data-turn=player] #status{color:var(--accent)}
+#game #evalrow{padding:0 2px;height:18px}
+#game #evaltext{min-width:49px;color:var(--muted)}
+#game #evalbar{height:7px;border-radius:8px;outline:1px solid #ffffff25}
+#game #board{width:min(100%,max(238px,calc(100dvh - var(--gameTop) - var(--gameBottom) - 320px)));border-radius:6px;overflow:hidden}
+#game #boardbox{align-items:center}
+#game .clock{border-radius:10px;font:600 23px/1.25 ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums;padding:7px 12px;background:var(--panel);color:var(--muted);min-width:0}
+#game .clock.run{background:var(--accent);color:#111511}
+#game .clock.low{background:#bb403b;color:white}
+#game #moves{min-height:44px;align-items:center;gap:5px;padding:6px 10px;background:var(--panel);border-radius:11px;color:#ddd;font-size:14px}
+#game #moves b{color:var(--muted);margin:0 0 0 7px}
+#game #moves span{padding:5px 7px}
+#game #moves .last{background:var(--soft);border-radius:7px;color:var(--accent);font-weight:700}
+#game #moves .startHint{color:var(--muted);font:14px system-ui}
+#game .toolbar{background:none;border:0;gap:10px;margin:0;display:grid;grid-template-columns:1.2fr 1fr}
+#game .toolbar button{min-height:48px;display:flex;flex-direction:row;justify-content:center;align-items:center;gap:8px;border:1px solid var(--line);border-radius:12px;padding:10px 6px;font-size:15px;color:inherit}
+#game .toolbar button:active{background:var(--soft)}
+#game .toolbar button svg{width:20px;height:20px}
+#game #resign{color:#ed9993}
+#game #over{background:#08090bc7;align-items:flex-end}
+#game .card{background:var(--panel);width:min(100%,520px);border:1px solid var(--line);padding:24px 18px calc(18px + var(--inset));border-radius:24px 24px 0 0;max-height:92dvh;overflow:auto}
+#resultFace{width:68px;height:68px;margin:0 auto 16px}
+#overText{font:700 24px var(--serif)}
+#resultMeta{display:block;margin:8px 0;color:var(--muted)}
+#over[data-result=w] #overText{color:var(--accent)}
+@media(max-height:700px){
+  #game.screen{--seat:36px;gap:8px}
+  #game .matchHead h1{font-size:22px}
+  #game #board{width:min(100%,max(210px,calc(100dvh - var(--gameTop) - var(--gameBottom) - 265px)))}
+  #game .seatText strong{font-size:15px}
+}
+@media(orientation:landscape) and (max-height:550px) and (min-width:560px){
+  #game.screen.active{display:grid;max-width:900px;grid-template-columns:minmax(0,1.2fr) minmax(245px,1fr);grid-template-rows:auto auto auto auto auto auto;gap:6px 14px;align-content:center}
+  #game #boardbox{grid-column:1;grid-row:1/7}
+  #game #board{width:min(100%,calc(100dvh - var(--gameTop) - var(--gameBottom)))}
+  #game .toolbar button{font-size:13px}
+}

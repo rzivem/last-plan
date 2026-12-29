@@ -79,7 +79,7 @@ export function createTrainer({$,show,Chessground,evaluate,cancel,back,getHide=(
    if(!dests.get(m.from).includes(m.to))dests.get(m.from).push(m.to);
   }
   const turn=c.turn()==='w'?'white':'black',id=revision;
-  const config={fen:c.fen(),orientation:v.color,turnColor:turn,check:c.inCheck()?turn:false,
+  const config={draggable:{showGhost:false},fen:c.fen(),orientation:v.color,turnColor:turn,check:c.inCheck()?turn:false,
    lastMove:lastMove?[lastMove.slice(0,2),lastMove.slice(2,4)]:undefined,premovable:{enabled:false},
    movable:{color:enabled?v.color:undefined,free:false,dests,events:{after:(from,to)=>{
     if(!active||id!==revision||!enabled||run.view().busy||run.view().done)return;
