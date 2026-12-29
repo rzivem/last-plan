@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="vendor/chessground.base.css"/>
 <link rel="stylesheet" href="vendor/chessground.brown.css"/>
 <link rel="stylesheet" href="vendor/chessground.cburnett.css"/>
-<link rel="stylesheet" href="style.css?v=5.0"/>
+<link rel="stylesheet" href="style.css?v=5.1"/>
 </head>
 <body>
 <!-- ===== МЕНЮ ===== -->
@@ -28,7 +28,7 @@
 
 <!-- ===== ПРОФИЛЬ ===== -->
 <section id="profile" class="screen active">
-  <div class="topline profile-top"><h1 class="brand">Last Plan</h1><div class="profile-actions"><button id="openPuzzles" class="profile-bots" disabled>Задачи</button><button id="openBots" class="profile-bots">Боты →</button></div></div>
+  <div class="topline profile-top"><h1 class="brand">Last Plan</h1><div class="profile-actions"><button class="profile-bots" id="openRep" disabled>Дебюты</button><button id="openPuzzles" class="profile-bots" disabled>Задачи</button><button id="openBots" class="profile-bots">Боты →</button></div></div>
   <div class="profile-identity">
     <div class="profile-identity-head"><h2>Профиль</h2><button type="button" id="shareProfile" class="profile-share" disabled>Поделиться профилем</button></div>
     <label class="cclabel" for="ccNick">Ник на Chess.com</label>
@@ -127,7 +127,7 @@
 
 <!-- ===== РАЗБОР ===== -->
 <section id="review" class="screen" aria-label="Разбор партии">
-  <div class="topline"><button id="closeReview" class="back">← Назад</button><button id="rvExport" class="chipbtn" disabled>Скачать JSON</button></div>
+  <div class="topline"><button id="closeReview" class="back">← Назад</button><button class="chipbtn" id="rvRep" disabled>В репертуар</button><button id="rvExport" class="chipbtn" disabled>Скачать JSON</button></div>
   <div id="rvProgress" class="progress hidden"><div id="rvBar"></div><span id="rvText"></span></div>
   <button id="rvRetry" class="ghost hidden">Повторить разбор</button>
   <div id="rvSummary"></div>
@@ -150,6 +150,12 @@
   <div id="rvMoves" class="rvmoves"></div>
 </section>
 
-<script type="module" src="app.js?v=5.4"></script>
+<section class="screen" id="rep">
+  <div class="topline"><button class="back" id="repBack">← Профиль</button><h1>Дебюты</h1></div>
+  <div id="repTop"></div>
+  <div id="repWrap" hidden><div id="repBoard"></div></div>
+  <div id="repBody"></div>
+</section>
+<script type="module" src="app.js?v=5.5"></script>
 </body>
 </html>

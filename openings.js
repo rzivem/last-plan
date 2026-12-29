@@ -167,7 +167,7 @@ export function openingVariantLabel(opening) {
   }).join(' · ');
 }
 
-function lookup(catalog,key,ply) {
+export function lookup(catalog,key,ply) {
   const entry = catalog[key];
   if(!entry) return null;
   const [eco,name] = entry;
@@ -276,7 +276,8 @@ export function renderOpeningStats(node,stats) {
       const row=add(body,'tr');
       const name=add(row,'th');
       name.scope='row';
-      add(name,'span',r.label,'opening-name');
+      const button=add(name,'button',r.label,'opening-name repLink');
+      button.dataset.family=r.family;button.dataset.side=r.color;
       add(name,'small',r.games+' парт.','opening-muted');
       const accuracy=add(row,'td');
       add(accuracy,'b',percent(r.accuracy),'opening-metric');

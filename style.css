@@ -482,3 +482,29 @@ h1.brand{letter-spacing:.04em}
 .selecting-analyses .hrow .r{flex:none}
 .selecting-analyses .hrow.analysis-selected{border-color:#6fa84a;background:#263025}
 .selecting-analyses .hrow:not(.exportable-analysis){opacity:.5;cursor:default}
+
+/* Персональные дебюты */
+.profile-top{flex-wrap:wrap;gap:8px}
+.profile-top .profile-bots{padding:9px 10px;font-size:14px}
+@media(max-width:390px){.profile-top .profile-actions{width:100%}.profile-actions button{flex:1}}
+.repLink{display:block;color:#a6ce89;border:0;background:none;text-align:left;padding:5px 0}
+#repWrap{width:min(100%,max(240px,calc(100dvh - 295px)));margin:8px auto}
+#repBoard{aspect-ratio:1;width:100%;border-radius:5px;overflow:hidden}
+#rep .row{display:flex;align-items:center;gap:6px;margin:8px 0;flex-wrap:wrap}
+#rep .row>*{flex:1 1 auto;min-width:0}
+#rep .row .mini{flex:0 0 42px}
+#rep .row select{width:44%}
+#rep select,#rep input,#rep textarea{display:block;width:100%;border-radius:9px;background:#1f2228;color:inherit;border:1px solid #363a43;font:inherit;font-size:16px;padding:10px;margin:6px 0}
+#rep textarea{resize:vertical;min-height:70px}
+#rep .item{display:block;border:0;border-bottom:1px solid #30343c;background:none;text-align:left;padding:12px 3px;width:100%;font-size:15px;overflow-wrap:anywhere}
+#rep small{display:block;color:#a1a8b1;font-size:13px;line-height:1.45;margin:4px 0}
+#rep .hero{font-weight:600;font-size:17px;margin:12px 0 5px;overflow-wrap:anywhere}
+#rep .line{font-variant-numeric:tabular-nums;line-height:1.55;max-height:88px;overflow:auto;color:#cbd2db;font-size:14px}
+#rep .metric{color:#a7d38a;font-weight:600}
+#rep .opt{min-height:40px}
+#rep button:disabled{opacity:.5}
+#rep .primary{margin-top:12px}
+#rep .row.tabsRep{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#rep .row.tabsRep .opt{font-size:14px}
+#repBoard cg-board{touch-action:none}
+#review .topline{flex-wrap:wrap;gap:5px}

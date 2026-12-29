@@ -1,4 +1,4 @@
-import { openingCatalog, showOpenings, phaseOf } from './openings.js?v=3';
+import { openingCatalog, showOpenings, phaseOf } from './openings.js?v=4';
 import { migrateIdentity, setIdentity, ratingSnapshot, currentRating, RATING_MODES,
   summarizeAccuracy, summarizeLengths, summarizeResults, resultOf, makeProfileExport } from './profile-data.js?v=5';
 import { prepareWeaknesses, renderWeaknesses, mergeWeaknessCache } from './weaknesses-profile.js?v=5';
@@ -142,7 +142,7 @@ setStart();
 $('maiaLoad').textContent = 'Подготовка нейросети…';
 maia.load().then(() => {
   maiaReady = true; setStart(); $('maiaLoad').classList.add('ok');
-  getSf();
+  // Stockfish lanes initialize on demand.
 }).catch(err => {
   console.error(err);
   $('maiaLoad').innerHTML = 'Не удалось загрузить нейросеть: ' + err.message + '<br>Закрой другие вкладки и нажми сюда, чтобы перезагрузить.';
@@ -361,14 +361,14 @@ function features(fen, uci, seen) {
   };
 }
 
-async function botMove() {
-  const o = opp(), P = PROFILES[o.profile];
-  const fen = chess.fen();
-  const legal = chess.moves({ verbose: true });
+async function botMove(position = chess, o = opp()) {
+  const chessBoard = position, P = PROFILES[o.profile];
+  const fen = chessBoard.fen();
+  const legal = chessBoard.moves({ verbose: true });
   if (legal.length === 1) return legal[0].lan || (legal[0].from + legal[0].to + (legal[0].promotion || ''));
 
   // 1) Maia: распределение «человеческих» ходов для заданного эло
-  const priorMoves = chess.history({ verbose: true }).map(m => m.from + m.to + (m.promotion || ''));
+  const priorMoves = chessBoard.history({ verbose: true }).map(m => m.from + m.to + (m.promotion || ''));
   const [res] = await maia.predictBatch([{ fen, selfElo: o.maia, oppoElo: o.maia, priorMoves: priorMoves.slice(-8).length ? priorMoves : undefined }], { topK: 0 });
   let cands = [...res.moves.entries()].sort((a, b) => b[1] - a[1]);
   let cum = 0, top = [];
@@ -381,7 +381,7 @@ async function botMove() {
   const bestW = winP(best);
 
   // 3) Характер + проверка зевков
-  const seen = new Set(chess.history({ verbose: true }).map(m => posKey(m.before)));
+  const seen = new Set(chessBoard.history({ verbose: true }).map(m => posKey(m.before)));
   const mobAvg = [];
   for (const t of top) {
     t.f = features(fen, t.uci, seen);
@@ -724,6 +724,7 @@ if ($('analysisDownload')) $('analysisDownload').onclick = async () => {
   }
 };
 function updateShareAvailability() {
+  $('openRep').disabled=!profileSnapshot||batch.running||ccBusy;
   $('openPuzzles').disabled=!profileSnapshot?.weaknesses||profileSnapshot.games!==profileGames||batch.running||ccBusy;
   $('shareProfile').disabled=!(profileSnapshot&&profileSnapshot.games===profileGames&&!ccBusy&&!batch.running);
 }
@@ -733,7 +734,7 @@ function saveStyle(g) {
 async function openProfile(fromSync) {
   const loadId = ++profileLoadId;
   const current = () => loadId === profileLoadId && $('profile').classList.contains('active');
-  profileSnapshot = null; $('shareProfile').disabled = true; $('openPuzzles').disabled=true;
+  profileSnapshot = null; $('openRep').disabled=true; $('shareProfile').disabled = true; $('openPuzzles').disabled=true;
   if(fromSync!==true||document.activeElement!==$('ccNick')) $('ccNick').value=cfg.ccNick||(cfg.nick==='Игрок'?'':cfg.nick);
   renderRatings();
   if (fromSync !== true) setTimeout(() => ccSync(false), 0);
@@ -854,6 +855,35 @@ function escapeHtml(value) {
 }
 $('openProfile').onclick=()=>openProfile();
 $('openBots').onclick=()=>show('menu');
+async function openRepertoire(entry={}) {
+  if(batch.running||ccBusy)return alert('Дождись завершения обработки партий.');
+  const from=$('review').classList.contains('active')?'review':'profile';
+  const cancel=()=>{rvJob++;if(primarySF.kind==='review')sfStop();};
+  try{
+    const {open}=await import('./repertoire-screen.js?v=1');
+    if(!$(from).classList.contains('active'))return;
+    if(batch.running||ccBusy)return;
+    cancel();
+    show('rep');
+    await open({$,Chessground,games:profileGames,stats:profileSnapshot?.openings,entry,
+      bots:OPPONENTS,preferred:cfg.opp,saveJson,cancel,
+      back:()=>from==='review'?show('review'):openProfile(true),
+      bot:(c,o)=>maiaReady?botMove(c,o):Promise.reject(Error('Maia ещё не загружена')),
+      evaluate:fen=>evalPos(fen,rvJob,DEPTHS.fast),
+      accuracy:(path,scores,mpv,color,first,last)=>{
+        const losses=moveLosses(path,scores,mpv);
+        const ids=path.map((_,i)=>i).filter(i=>i>=first&&i<last&&i%2===(color==='white'?0:1));
+        return ids.length?sideAccuracy(ids.map(i=>losses[i].before),ids.map(i=>accOfDrop(losses[i].loss))):null;
+      }
+    });
+  }catch(e){if($('rep').classList.contains('active'))show(from);alert('Не удалось открыть дебюты. '+e.message);}
+}
+$('openRep').onclick=()=>openRepertoire();
+$('openingStats').onclick=e=>{
+  const b=e.target.closest('.repLink');
+  if(b)openRepertoire({...b.dataset});
+};
+$('rvRep').onclick=()=>openRepertoire({path:rv.g.moves.slice(0,rv.cur),side:rv.g.color});
 let trainer;
 $('openPuzzles').onclick=async()=>{
   const snap=profileSnapshot;
@@ -1344,7 +1374,7 @@ async function openReview(g, back, startPly = g.moves.length) {
   $('rvEval').querySelector('.txt').textContent='—'; $('rvEval').querySelector('.fill').style.height='50%';
   $('rvComments').innerHTML = ''; $('rvComments').classList.add('hidden');
   const review = rv;
-  $('rvExport').disabled = true;
+  $('rvRep').disabled = true; $('rvExport').disabled = true;
   $('rvExport').textContent = 'Скачать JSON';
   const [, catalog] = await Promise.all([bookReady(), openingCatalog()]);
   if (rv !== review) return;
@@ -1387,7 +1417,7 @@ async function openReview(g, back, startPly = g.moves.length) {
   rv.series = winSeries(rv.a.whiteCp);
   rv.neutralAt = neutralReview(g, rv.a, fen => BOOK?.has(bookHash(fen)), catalog);
   renderSummary(); renderRvMoves(); renderGraph(); goto(rv.cur);
-  $('rvExport').disabled = !g.moves.length;
+  $('rvRep').disabled = $('rvExport').disabled = !g.moves.length;
   if (Object.keys(rv.marks).length && Number.isFinite(g.date)) {
     try {
       const prior = (await DB.all()).filter(x => x.date < g.date && x.id !== g.id);
