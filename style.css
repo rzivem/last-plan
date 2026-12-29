@@ -160,18 +160,13 @@ cg-board piece.anim{z-index:8}
 .cg-wrap coords{font-weight:700;font-size:11px;opacity:1}
 
 /* ===== Темы ===== */
-body.theme-gray cg-board{background-color:#9c9c9c;background-image:url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA4IDgiIHNoYXBlLXJlbmRlcmluZz0iY3Jpc3BFZGdlcyI+PHJlY3QgeD0iMSIgeT0iMCIgd2lkdGg9IjEiIGhlaWdodD0iMSIgZmlsbD0iIzcyNzI3MSIvPjxyZWN0IHg9IjMiIHk9IjAiIHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9IiM3MjcyNzEiLz48cmVjdCB4PSI1IiB5PSIwIiB3aWR0aD0iMSIgaGVpZ2h0PSIxIiBmaWxsPSIjNzI3MjcxIi8+PHJlY3QgeD0iNyIgeT0iMCIgd2lkdGg9IjEiIGhlaWdodD0iMSIgZmlsbD0iIzcyNzI3MSIvPjxyZWN0IHg9IjAiIHk9IjEiIHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9IiM3MjcyNzEiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iMSIgaGVpZ2h0PSIxIiBmaWxsPSIjNzI3MjcxIi8+PHJlY3QgeD0iNCIgeT0iMSIgd2lkdGg9IjEiIGhlaWdodD0iMSIgZmlsbD0iIzcyNzI3MSIvPjxyZWN0IHg9IjYiIHk9IjEiIHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9IiM3MjcyNzEiLz48cmVjdCB4PSIxIiB5PSIyIiB3aWR0aD0iMSIgaGVpZ2h0PSIxIiBmaWxsPSIjNzI3MjcxIi8+PHJlY3QgeD0iMyIgeT0iMiIgd2lkdGg9IjEiIGhlaWdodD0iMSIgZmlsbD0iIzcyNzI3MSIvPjxyZWN0IHg9IjUiIHk9IjIiIHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9IiM3MjcyNzEiLz48cmVjdCB4PSI3IiB5PSIyIiB3aWR0aD0iMSIgaGVpZ2h0PSIxIiBmaWxsPSIjNzI3MjcxIi8+PHJlY3QgeD0iMCIgeT0iMyIgd2lkdGg9IjEiIGhlaWdodD0iMSIgZmlsbD0iIzcyNzI3MSIvPjxyZWN0IHg9IjIiIHk9IjMiIHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9IiM3MjcyNzEiLz48cmVjdCB4PSI0IiB5PSIzIiB3aWR0aD0iMSIgaGVpZ2h0PSIxIiBmaWxsPSIjNzI3MjcxIi8+PHJlY3QgeD0iNiIgeT0iMyIgd2lkdGg9IjEiIGhlaWdodD0iMSIgZmlsbD0iIzcyNzI3MSIvPjxyZWN0IHg9IjEiIHk9IjQiIHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9IiM3MjcyNzEiLz48cmVjdCB4PSIzIiB5PSI0IiB3aWR0aD0iMSIgaGVpZ2h0PSIxIiBmaWxsPSIjNzI3MjcxIi8+PHJlY3QgeD0iNSIgeT0iNCIgd2lkdGg9IjEiIGhlaWdodD0iMSIgZmlsbD0iIzcyNzI3MSIvPjxyZWN0IHg9IjciIHk9IjQiIHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9IiM3MjcyNzEiLz48cmVjdCB4PSIwIiB5PSI1IiB3aWR0aD0iMSIgaGVpZ2h0PSIxIiBmaWxsPSIjNzI3MjcxIi8+PHJlY3QgeD0iMiIgeT0iNSIgd2lkdGg9IjEiIGhlaWdodD0iMSIgZmlsbD0iIzcyNzI3MSIvPjxyZWN0IHg9IjQiIHk9IjUiIHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9IiM3MjcyNzEiLz48cmVjdCB4PSI2IiB5PSI1IiB3aWR0aD0iMSIgaGVpZ2h0PSIxIiBmaWxsPSIjNzI3MjcxIi8+PHJlY3QgeD0iMSIgeT0iNiIgd2lkdGg9IjEiIGhlaWdodD0iMSIgZmlsbD0iIzcyNzI3MSIvPjxyZWN0IHg9IjMiIHk9IjYiIHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9IiM3MjcyNzEiLz48cmVjdCB4PSI1IiB5PSI2IiB3aWR0aD0iMSIgaGVpZ2h0PSIxIiBmaWxsPSIjNzI3MjcxIi8+PHJlY3QgeD0iNyIgeT0iNiIgd2lkdGg9IjEiIGhlaWdodD0iMSIgZmlsbD0iIzcyNzI3MSIvPjxyZWN0IHg9IjAiIHk9IjciIHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9IiM3MjcyNzEiLz48cmVjdCB4PSIyIiB5PSI3IiB3aWR0aD0iMSIgaGVpZ2h0PSIxIiBmaWxsPSIjNzI3MjcxIi8+PHJlY3QgeD0iNCIgeT0iNyIgd2lkdGg9IjEiIGhlaWdodD0iMSIgZmlsbD0iIzcyNzI3MSIvPjxyZWN0IHg9IjYiIHk9IjciIHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9IiM3MjcyNzEiLz48L3N2Zz4=')}
 body.theme-gray cg-board square.last-move{background-color:rgba(80,160,255,.22)}
 body.theme-gray cg-board square.selected{background-color:rgba(80,160,255,.32)}
-body.theme-gray .cg-wrap coords coord{color:#727271!important}
-body.theme-gray .orientation-white .ranks :nth-child(odd),body.theme-gray .orientation-white .files :nth-child(even),
-body.theme-gray .orientation-black .ranks :nth-child(even),body.theme-gray .orientation-black .files :nth-child(odd),
-body.theme-gray coords.squares:nth-of-type(odd) :nth-child(even),body.theme-gray coords.squares:nth-of-type(even) :nth-child(odd){color:#9c9c9c!important}
-.themes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
-.theme{background:#1f2228;border:2px solid #30343c;border-radius:10px;padding:6px;font-size:12px;color:#cfd3d8;display:flex;flex-direction:column;gap:5px;align-items:center}
+.themes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-bottom:14px}
+.theme{background:#1f2228;border:2px solid #30343c;border-radius:10px;padding:4px;font-size:clamp(9px,2.9vw,12px);color:#cfd3d8;display:flex;flex-direction:column;gap:4px;align-items:center;min-width:0}
 .theme.sel{border-color:#6fa84a}
-.theme i{display:grid;grid-template-columns:1fr 1fr;width:100%;aspect-ratio:1/1;border-radius:4px;overflow:hidden}
-.theme i b{display:block}
+.theme i{display:block;width:100%;aspect-ratio:1/1;border-radius:4px;overflow:hidden;background:conic-gradient(var(--preview-dark) 0% 25%,var(--preview-light) 25% 50%,var(--preview-dark) 50% 75%,var(--preview-light) 75% 100%)}
+.theme span{max-width:100%;overflow-wrap:anywhere;line-height:1.2}
 /* ===== Удаление партии ===== */
 .hrow .del{background:none;border:0;color:#6b7078;font-size:18px;padding:4px 2px 4px 10px;line-height:1}
 .hrow .del:active{color:#e07a7a}

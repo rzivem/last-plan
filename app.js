@@ -1,3 +1,4 @@
+import {applyBoardTheme,boardThemeButtons} from './board-themes.js?v=1';
 import {initIcons,icon,gradeIcon,face,avatarInto,historyView,catalog as setupBots,preferences,identity,statistics,rememberRating,radar} from './interface.js?v=6.2';
 import {timeline} from './timeline.js?v=6.2';
 import { openingCatalog, showOpenings, phaseOf } from './openings.js?v=4';
@@ -979,17 +980,12 @@ $('setPuzzleHide').checked=cfg.puzzleHide!==false;
 $('setPuzzleHide').onchange=()=>{cfg.puzzleHide=$('setPuzzleHide').checked;save();};
 $('setEval').onchange = () => { cfg.evalBar = $('setEval').checked; save(); };
 $('setDepth').onchange = () => { cfg.depth = $('setDepth').value; save(); };
-const THEMES = [
-  { id: 'classic', name: 'Классика', light: '#f0d9b5', dark: '#b58863' },
-  { id: 'gray', name: 'Графит', light: '#9c9c9c', dark: '#727271' },
-];
 function applyTheme() {
-  if (!THEMES.find(t => t.id === cfg.theme)) cfg.theme = 'classic';
-  THEMES.forEach(t => document.body.classList.toggle('theme-' + t.id, t.id === cfg.theme));
+  const valid=applyBoardTheme(document.body,cfg.theme);
+  if (cfg.theme!==valid) { cfg.theme=valid; save(); }
 }
 function renderThemes() {
-  $('themes').innerHTML = THEMES.map(t => `<button class="theme ${t.id === cfg.theme ? 'sel' : ''}" data-t="${t.id}">
-    <i><b style="background:${t.light}"></b><b style="background:${t.dark}"></b><b style="background:${t.dark}"></b><b style="background:${t.light}"></b></i>${t.name}</button>`).join('');
+  $('themes').innerHTML=boardThemeButtons(cfg.theme);
 }
 $('themes').onclick = e => { const b = e.target.closest('.theme'); if (!b) return; cfg.theme = b.dataset.t; save(); applyTheme(); renderThemes(); };
 applyTheme();

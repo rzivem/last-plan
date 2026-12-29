@@ -146,6 +146,25 @@ body:has(dialog[open]){overflow:hidden}
 #rep .row.tabsRep .opt.sel,.chipbtn.on,.style-track.high i{border-color:var(--accent)}
 @media(orientation:landscape) and (max-height:500px){#botSheet .primary{position:static}.radar{max-height:52dvh}}
 
+/* The top-left cell is light in both orientations. One tile spans 2x2 cells. */
+.cg-wrap cg-board{
+  background-color:var(--board-light,#f0d9b5);
+  background-image:conic-gradient(var(--board-dark,#b58863) 0% 25%,var(--board-light,#f0d9b5) 25% 50%,var(--board-dark,#b58863) 50% 75%,var(--board-light,#f0d9b5) 75% 100%);
+  background-size:25% 25%;background-repeat:repeat;
+}
+/* Chessground creates a-h and 1-8 in DOM order even when the board is flipped. */
+.cg-wrap coords:is(.files,.ranks):not(.black) coord:nth-child(odd),
+.cg-wrap coords:is(.files,.ranks).black coord:nth-child(even){
+  color:var(--board-light,#f0d9b5)
+}
+.cg-wrap coords:is(.files,.ranks):not(.black) coord:nth-child(even),
+.cg-wrap coords:is(.files,.ranks).black coord:nth-child(odd){
+  color:var(--board-dark,#b58863)
+}
+.cg-wrap coords:is(.files,.ranks) coord{
+  text-shadow:0 .5px var(--board-coordinate-outline,transparent),0 -.5px var(--board-coordinate-outline,transparent),.5px 0 var(--board-coordinate-outline,transparent),-.5px 0 var(--board-coordinate-outline,transparent)
+}
+
 /* Board coordinates follow the actual eight files and ranks at any width. */
 .cg-wrap coords.files{left:0;bottom:0;height:auto;line-height:1;text-align:right;text-transform:lowercase}
 .cg-wrap coords.files coord,.cg-wrap coords.ranks coord{flex:0 0 12.5%;min-width:0;min-height:0;box-sizing:border-box}
