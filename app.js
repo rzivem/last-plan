@@ -160,6 +160,7 @@ function traitBars(st, extra) {
       : `<i class="bar"><em style="width:${v * 10}%"></em></i><b>${Number.isInteger(v) && !extra ? v : v.toFixed(1)}</b>`}</div>`;
   }).join('')}</div>`;
 }
+let endings;
 let pane='homePane',activeScreen='',anchor='homePane';
 const scrollMemory=new Map();
 function locationKey(){return activeScreen==='profile'?pane:activeScreen}
@@ -168,11 +169,12 @@ function show(id,next=pane){
   if(before!==target)scrollMemory.set(before,window.scrollY);
   if(activeScreen==='review'&&id!=='review')reviewUI.stop();
   if(activeScreen==='puzzleScreen'&&id!=='puzzleScreen')trainer?.close();
+  if(activeScreen==='endgames'&&id!=='endgames'){endings?.close();endings=null}
   if(id==='profile')pane=next;
   activeScreen=id;
   document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active',s.id===id));
   for(const name of ['homePane','tab-history','tab-settings'])$(name).hidden=name!==pane;
-  const selected=id==='menu'?'openBots':id==='rep'?'openRep':id==='puzzleScreen'?'openPuzzles':pane==='tab-history'?'openGames':'openProfile';
+  const selected=id==='menu'?'openBots':(id==='rep'||id==='endgames')?'openRep':id==='puzzleScreen'?'openPuzzles':pane==='tab-history'?'openGames':'openProfile';
   document.body.dataset.screen=id;
   for(const b of $('dock').children){
     if(b.id===selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
@@ -908,6 +910,10 @@ function returnFromTool(){
 $('dock').addEventListener('click',e=>{
   const id=e.target.closest('button')?.id;
   if(!id)return;
+  if(activeScreen==='endgames'){
+    if(id==='openRep'){e.stopPropagation();endings?.catalog();window.scrollTo(0,0);return}
+    if(id==='openPuzzles')show('profile','homePane');
+  }
   if(activeScreen==='puzzleScreen'){
     if(id==='openPuzzles'){e.stopPropagation();window.scrollTo(0,0);return}
     if(id==='openRep')show('profile','homePane');
@@ -948,6 +954,24 @@ async function openRepertoire(entry={}) {
   }catch(e){if($('rep').classList.contains('active'))show(from);alert('Не удалось открыть дебюты. '+e.message);}
 }
 $('openRep').onclick=()=>openRepertoire();
+$('egBack').onclick=returnFromTool;
+$('toOpenings').onclick=()=>{show('profile');openRepertoire()};
+$('toEndgames').onclick=async()=>{
+  if(!$('rep').classList.contains('rootPage'))return;
+  $('repBack').click();
+  if(activeScreen==='rep')return;
+  show('endgames');window.scrollTo(0,0);
+  $('egTop').textContent='Загружаю эндшпили…';
+  try{
+    const {createEndgames}=await import('./endgames/screen.js?v=1');
+    if(activeScreen!=='endgames'||endings)return;
+    const user=cfg.ccNick||cfg.nick;
+    endings=createEndgames({$,Chessground,user,
+      games:profileGames.filter(g=>!g.source||!cfg.ccNick||g.nick?.toLowerCase()===user.toLowerCase()),
+      review:(game,ply)=>openReview(game,'profile',ply)});
+    await endings.open();
+  }catch{ $('egTop').textContent='Не удалось загрузить эндшпили. Открой раздел заново.' }
+};
 $('openingStats').onclick=e=>{
   const b=e.target.closest('.repLink');
   if(b)openRepertoire({...b.dataset});

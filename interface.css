@@ -261,3 +261,24 @@ body:has(dialog[open]){overflow:hidden}
 #puzzleRank strong{color:var(--accent);font-weight:600}
 #examInfo{font-size:14px;line-height:1.45;color:var(--muted);margin:8px 0}
 #puzzleScreen .mast{justify-content:space-between}
+
+/* Theory and local endgame practice */
+#rep:not(.rootPage) #repTabs{display:none}
+#repTabs button:disabled,#egTabs button:disabled{opacity:1;cursor:default}
+body[data-screen=endgames] #dock{display:grid}
+#endgames{padding-bottom:calc(88px + var(--inset))}
+#egTop h3,#egPanel h3{margin:8px 0;font:700 23px/1.15 var(--serif)}
+#egBoard{margin:12px auto;width:min(100%,max(220px,calc(100dvh - 365px)));aspect-ratio:1;border-radius:6px;overflow:hidden}
+#egBoard cg-board{touch-action:none}
+#egPanel p{font-size:15px;line-height:1.42;margin:10px 0}
+#egPanel .primary{margin-top:12px}
+.egRow{display:flex;align-items:center;gap:7px;margin:9px 0}
+.egRow>*{flex:1;min-width:0;text-align:center}
+.egRow button{min-height:44px;margin:0;padding:9px 4px;font-size:14px}
+.egRow .sel small,.egGood{color:var(--accent)}
+.egTopic{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);font-size:16px}
+.egTopic small,.egHint{display:block;color:var(--muted);font-size:13px;margin:4px 0}
+.egTopic>span:last-child{font-size:13px;white-space:nowrap}
+.egTopic:active{background:var(--soft)}
+.egWarn{color:#f5aa75}
+.egSkip{float:right}
