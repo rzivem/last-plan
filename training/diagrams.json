@@ -1,0 +1,22 @@
+{
+  "C11": "4r1k1/1b3p1p/ppq3p1/2p5/8/1P1P1R1Q/PBP3PP/7K w - - 1 2",
+  "L33": "2r3k1/ppr1qp1p/2n1p1p1/3p3Q/5P2/1P2P1R1/PBP3PP/R5K1 w - - 0 2",
+  "C13": "2q2rk1/1b3ppp/pp6/2p5/2P1N3/PP1Q4/1B3PPP/6K1 w - - 0 1",
+  "C14": "2q1rrk1/1bpn1ppp/pp1p4/1B6/4N3/1P1QR3/PBP2PPP/6K1 w - - 0 1",
+  "C15": "r3qrk1/1pp2ppp/p1np4/3Q4/8/P2B1N2/1PP2PPP/3R2K1 w - - 0 1",
+  "L20": "r3k1nr/pbp1bppp/1pnp1q2/4p3/2B1P3/2NPBN2/PPP2PPP/R2Q1RK1 w kq - 0 1",
+  "L23": "rnbqk1nr/pppp1ppp/8/2b1P3/4P3/8/PPPP2PP/RNBQKBNR b KQkq - 0 3",
+  "S7": "8/6pk/bp5p/2pP4/2n5/4N1B1/P6P/K7 w - - 0 1",
+  "L79": "5B2/6P1/1p6/8/1N6/kP6/2K5/8 w - - 0 1",
+  "L9b": "8/3Q4/k7/8/2K5/8/8/8 w - - 10 6",
+  "C17": "r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 4 4",
+  "C18": "rnbqkbnr/ppp2ppp/3p4/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3",
+  "S19": "rnbqkbnr/pppp1ppp/8/8/3pP3/2P5/PP3PPP/RNBQKBNR b KQkq - 0 3",
+  "L53": "1q2kb1r/1p1b1ppp/p1r1p3/8/4P3/1Q2BN2/PP3PPP/R4RK1 w k - 0 1",
+  "L61": "r2q1rk1/pbp2ppp/3b4/2p5/4N3/4B3/PPP1QPPP/R3R1K1 w - - 0 1",
+  "L16": "8/8/6p1/2k2p2/8/1P3P2/2K3P1/8 w - - 0 1",
+  "L9": "8/8/3k4/8/8/2K4Q/8/8 w - - 0 1",
+  "C24": "8/ppp4k/8/PPP5/8/8/8/7K w - - 0 1",
+  "L21": "rnb1kb1r/ppp2ppp/5q2/3Np3/4P3/8/PPP2PPP/R2QKBNR b KQkq - 1 1",
+  "L78": "3K4/Q7/8/3k4/8/2B5/8/3B4 w - - 0 1"
+}

@@ -77,35 +77,47 @@ test('a different defense can concede evaluation while preventing the material l
  assert.ok(answer.loss>2);assert.equal(answer.status,'alternative');
  assert.equal(solution(task).punishment,'Nxh5');
 });
-test('screen selects groups, handles an empty pool and supports solution / retry',async()=>{
- const {createTrainer}=await import('./puzzle-screen.js');
- const nodes=new Map();
- const $=id=>{
-   if(!nodes.has(id))nodes.set(id,{options:[],add(x){this.options.push(x)},replaceChildren(){this.options=[]}});
-   return nodes.get(id);
- };
- const oldWindow=globalThis.window,oldOption=globalThis.Option;
- let config,back=false;
+test('screen filters, hides themes, solves multiple moves, tracks only first attempts, replays and closes',async()=>{
+ const {createTrainer,filtersFor}=await import('./puzzle-screen.js');
+ const {default:books}=await import('./training/books.mjs');
+ const item=books.find(t=>t.id==='book-C11');
+ const nodes=new Map(),storage=new Map();
+ function el(){return {value:'all',options:[],children:[],add(x){this.options.push(x)},append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x;this.options=[]}}}
+ const $=id=>{if(!nodes.has(id))nodes.set(id,el());return nodes.get(id)};
+ $('puzzleMode').value='adaptive';$('puzzleMulti').checked=false;
+ const oldOption=globalThis.Option;
+ let config,back=false,hidden=false;
  try{
-  globalThis.window={scrollTo(){}};
   globalThis.Option=class{constructor(label,value){this.label=label;this.value=value}};
-  const trainer=createTrainer({$,show(){},cancel(){},back(){back=true},Chessground(node,initial){
+  const ui=createTrainer({$,show(){},cancel(){},back(){back=true},Chessground(node,initial){
     config=initial;return {set(x){config=x},setAutoShapes(){},cancelMove(){},destroy(){}};
-  }});
-  await trainer.open({games:[g],weaknesses},'Me');
-  assert.equal($('puzzleGroup').options.length,6);
-  assert.equal(config.fen,task.fen);
-  assert.equal($('puzzleNext').textContent,'Пропустить');
-  await config.movable.events.after('a2','a3');
-  assert.match($('puzzleFeedback').textContent,/не решена/);
-  assert.equal($('puzzleFeedback').className,'puzzle-wrong');
-  $('puzzleShow').onclick();assert.match($('puzzleFeedback').textContent,/Qxe5/);
-  $('puzzleRetry').onclick();assert.equal(config.fen,task.fen);
-  await config.movable.events.after('h5','e5');assert.match($('puzzleFeedback').textContent,/Лучший/);
-  assert.equal($('puzzleNext').textContent,'Следующая задача');
-  $('puzzleNext').onclick();assert.equal(config.fen,task.fen);
-  $('puzzleGroup').value='king';$('puzzleGroup').onchange();
-  assert.ok($('puzzleBoard').hidden);assert.ok($('puzzleNext').disabled);
-  $('leavePuzzles').onclick();assert.equal(back,true);
- }finally{globalThis.window=oldWindow;globalThis.Option=oldOption}
+  },doc:{hidden:false,createElement:el,addEventListener(){},removeEventListener(){}},win:{scrollTo(){}},
+  storage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},getHide:()=>true,setHide:v=>hidden=v,
+  select:async ({filters})=>({pool:filters.group==='king'?[]:[item],priorities:[]})});
+  try{
+   await ui.open(null,'Me');
+   assert.equal($('puzzleGroup').options.length,6);
+   assert.equal(config.fen,item.fen);
+   assert($('puzzleMeta').hidden);
+   await config.movable.events.after('h3','h7');
+   assert.match($('puzzleFeedback').textContent,/Продолжай/);
+   await config.movable.events.after('f3','f4');
+   assert.match($('puzzleFeedback').textContent,/не решена/);
+   $('puzzleShow').onclick();assert.match($('puzzleLine').textContent,/Qxh7/);
+   $('puzzleForward').onclick();assert.notEqual(config.fen,item.fen);
+   $('puzzleRetry').onclick();assert.equal(config.fen,item.fen);
+   await config.movable.events.after('h3','h7');
+   await config.movable.events.after('f3','h3');
+   await config.movable.events.after('h3','h8');
+   assert.match($('puzzleFeedback').textContent,/решена/);
+   assert.equal($('puzzleNext').textContent,'Следующая задача');
+   const stat=JSON.parse(storage.get('last-plan-training-v1:me'));assert.equal(stat.total,1);assert.equal(stat.correct,0);
+   $('puzzleNext').onclick();assert.equal(config.fen,item.fen);
+   $('puzzleHide').checked=false;$('puzzleHide').onchange();assert.equal(hidden,false);assert.equal($('puzzleMeta').hidden,false);
+   $('puzzleGroup').value='king';await $('puzzleGroup').onchange();
+   assert.ok($('puzzleBoard').hidden);assert.ok($('puzzleNext').disabled);
+   assert.deepEqual(filtersFor('reverse').source,'reverse');
+   $('leavePuzzles').onclick();assert.equal(back,true);
+  }finally{ui.close()}
+ }finally{globalThis.Option=oldOption}
 });

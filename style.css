@@ -513,3 +513,34 @@ h1.brand{letter-spacing:.04em}
 #rep .coverage small{font-size:12px}
 #rep .repNote{white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 0}
 #rep summary.item{cursor:pointer;color:#a6ce89}
+
+/* Training — use the same palette and controls as the mobile profile. */
+#puzzleScreen .control{width:100%;margin:0 0 8px;min-height:44px;background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:10px;font-size:16px;color:inherit}
+#puzzleScreen .settings{margin:8px 0}
+#puzzleScreen .puzzle-filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#puzzleScreen .puzzle-field{color:var(--muted)}
+#puzzleScreen .puzzle-field select{margin-top:5px}
+#puzzleScreen .toggle{position:relative}
+#puzzleScreen .toggle input{display:block;position:absolute;opacity:0}
+#puzzleScreen .toggle input:focus-visible+i{outline:2px solid var(--accent)}
+.puzzle-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 6px}
+#puzzleScreen .puzzle-prompt{margin:0;flex:1}
+#puzzleTime{font-size:21px;font-variant-numeric:tabular-nums;letter-spacing:-.03em;color:var(--accent);white-space:nowrap}
+#puzzleBoardWrap{width:min(100%,440px);min-width:0}
+#puzzleBoard cg-board{touch-action:none}
+#puzzleBar{width:100%;height:6px;accent-color:var(--accent);margin-bottom:10px}
+#puzzleMeta{line-height:1.55;overflow-wrap:anywhere;margin-bottom:8px}
+#puzzleFeedback{background:var(--panel);border-color:var(--line)}
+#puzzleFeedback.puzzle-correct{background:var(--soft);border-color:var(--accent);color:var(--accent)}
+#puzzleFeedback:empty{display:none}
+#puzzleSolution{padding:10px;margin:10px 0;border:1px solid var(--line);border-radius:11px;background:var(--panel)}
+#puzzleLine{line-height:1.8;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#puzzleLine b{color:var(--accent)}
+#puzzleNote{line-height:1.5}
+#puzzleFilterSummary{font-size:11px;font-weight:400;margin-left:4px}
+.puzzle-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.puzzle-stats div{padding:10px 5px;text-align:center;border-radius:9px;background:var(--panel)}
+.puzzle-stats b,.puzzle-stats small{display:block}
+.puzzle-stats b{font-size:19px;font-variant-numeric:tabular-nums}
+.puzzle-stats small{font-size:11px;color:var(--muted)}
+@media(orientation:landscape) and (max-height:500px){#puzzleBoardWrap{width:min(100%,340px)}}

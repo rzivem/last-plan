@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="vendor/chessground.base.css"/>
 <link rel="stylesheet" href="vendor/chessground.brown.css"/>
 <link rel="stylesheet" href="vendor/chessground.cburnett.css"/>
-<link rel="stylesheet" href="style.css?v=6.0"/>
+<link rel="stylesheet" href="style.css?v=6.1"/>
 <link rel="stylesheet" href="interface.css?v=6"/>
 </head>
 <body>
@@ -84,6 +84,8 @@
     <label class="toggle"><span>Шкала оценки над доской</span><input type="checkbox" id="setEval"/><i></i></label>
     <label class="selrow"><span>Глубина разбора<small>глубже — точнее, но дольше</small></span>
       <select id="setDepth"><option value="fast">Быстрая · ~0,5 с/ход</option><option value="normal">Обычная · ~1 с/ход</option><option value="deep">Глубокая · ~2,5 с/ход</option></select></label>
+    </details><details class="settings"><summary>Задачи</summary>
+    <label class="toggle"><span>Скрывать тему до решения</span><input type="checkbox" id="setPuzzleHide" checked/><i></i></label>
     </details><details class="settings"><summary>Данные и резервные копии</summary>
     <button id="exportBtn" class="ghost">Экспорт истории и профиля</button>
     <button id="importBtn" class="ghost">Импорт из файла</button>
@@ -101,17 +103,36 @@
 <!-- ===== ЗАДАЧИ ===== -->
 <section id="puzzleScreen" class="screen">
   <div class="topline"><button class="back" id="leavePuzzles">← Назад</button><h1>Задачи</h1></div>
-  <label class="puzzle-field" for="puzzleGroup">Группа задач</label>
-  <select id="puzzleGroup" class="opt"></select>
-  <p id="puzzlePrompt" class="puzzle-prompt"></p>
+  <select id="puzzleMode" class="control" aria-label="Режим задач">
+    <option value="adaptive">По твоим слабостям</option><option value="personal">Из моих партий</option>
+    <option value="tactic">Тактика</option><option value="strategy">Стратегия</option><option value="reverse">Обратные задачи · защита</option>
+  </select>
+  <details id="puzzleFilters" class="settings">
+    <summary>Фильтры <span id="puzzleFilterSummary" class="note"></span></summary>
+    <label class="puzzle-field" for="puzzleGroup">Группа</label><select id="puzzleGroup" class="control"></select>
+    <div class="puzzle-filter-grid">
+      <label class="puzzle-field">Сложность<select id="puzzleLevel" class="control"><option value="all">Любая</option></select></label>
+      <label class="puzzle-field">Стадия<select id="puzzlePhase" class="control"><option value="all">Любая</option><option value="open">Дебют</option><option value="mid">Миттельшпиль</option><option value="end">Эндшпиль</option></select></label>
+    </div>
+    <label class="toggle"><span>Только многоходовые</span><input type="checkbox" id="puzzleMulti"/><i></i></label>
+    <label class="toggle"><span>Скрывать тему</span><input type="checkbox" id="puzzleHide" checked/><i></i></label>
+  </details>
+  <div class="puzzle-heading"><p id="puzzlePrompt" class="puzzle-prompt"></p><output id="puzzleTime" aria-label="Время решения">0:00</output></div>
+  <div id="puzzleMeta" class="note" hidden></div>
   <div id="puzzleCount" class="note"></div><progress id="puzzleBar" hidden></progress><div id="puzzleBoardWrap"><div id="puzzleBoard"></div></div>
   <div class="grid" id="puzzlePromotion" role="group" aria-label="Превращение пешки" hidden></div>
   <p id="puzzleFeedback" role="status"></p>
+  <div id="puzzleSolution" hidden>
+    <label for="puzzleRoute" class="puzzle-field">Вариант решения</label><select id="puzzleRoute" class="control"></select>
+    <div id="puzzleLine"></div><p id="puzzleNote" class="note"></p>
+    <div class="grid puzzle-actions"><button class="opt" id="puzzlePrev" aria-label="Предыдущий ход">‹</button><button class="opt" id="puzzleForward" aria-label="Следующий ход">›</button></div>
+  </div>
   <div class="grid puzzle-actions">
     <button class="opt" id="puzzleRetry">Заново</button>
     <button class="opt" id="puzzleShow">Решение</button>
   </div>
   <button class="primary" id="puzzleNext">Пропустить</button>
+  <details class="settings" id="puzzleStats"><summary>Статистика тренировок</summary><div class="puzzle-stats" id="puzzleStatsValues"></div><p class="note">Учитываются первые попытки. Повторные попытки не меняют этот результат. Данные хранятся на устройстве.</p><p class="note">Задачи Lichess · открытая база. Уровни сложности стратегических задач и защиты предварительные.</p></details>
 </section>
 
 <!-- ===== ПАРТИЯ ===== -->
@@ -178,6 +199,6 @@
 <nav id="dock" aria-label="Разделы">
   <button id="openProfile" data-icon="person">Профиль</button><button id="openBots" data-icon="horse">Боты</button><button id="openGames" data-icon="board">Партии</button><button id="openPuzzles" data-icon="target" disabled>Задачи</button><button id="openRep" data-icon="book" disabled>Дебюты</button>
 </nav>
-<script type="module" src="app.js?v=6.0"></script>
+<script type="module" src="app.js?v=6.1"></script>
 </body>
 </html>

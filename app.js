@@ -166,6 +166,7 @@ function show(id,next=pane){
   const before=locationKey(),target=id==='profile'?next:id;
   if(before!==target)scrollMemory.set(before,window.scrollY);
   if(activeScreen==='review'&&id!=='review')reviewUI.stop();
+  if(activeScreen==='puzzleScreen'&&id!=='puzzleScreen')trainer?.close();
   if(id==='profile')pane=next;
   activeScreen=id;
   document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active',s.id===id));
@@ -741,7 +742,7 @@ if ($('analysisDownload')) $('analysisDownload').onclick = async () => {
 };
 function updateShareAvailability() {
   $('openRep').disabled=!profileSnapshot||batch.running||ccBusy;
-  $('openPuzzles').disabled=!profileSnapshot?.weaknesses||profileSnapshot.games!==profileGames||batch.running||ccBusy;
+  $('openPuzzles').disabled=batch.running||ccBusy;
   $('shareProfile').disabled=!(profileSnapshot&&profileSnapshot.games===profileGames&&!ccBusy&&!batch.running);
 }
 function saveStyle(g) {
@@ -751,7 +752,7 @@ async function openProfile(fromSync) {
   const restore=activeScreen==='profile'?window.scrollY:scrollMemory.get(pane);
   const loadId = ++profileLoadId;
   const current = () => loadId === profileLoadId && ['profile','menu'].includes(activeScreen);
-  profileSnapshot = null; $('openRep').disabled=true; $('shareProfile').disabled = true; $('openPuzzles').disabled=true;
+  profileSnapshot = null; $('openRep').disabled=true; $('shareProfile').disabled = true; $('openPuzzles').disabled=batch.running||ccBusy;
   if(document.activeElement!==$('ccNick')) $('ccNick').value=cfg.ccNick;
   renderRatings();
   if (fromSync !== true) setTimeout(() => ccSync(false), 0);
@@ -939,15 +940,15 @@ $('openingStats').onclick=e=>{
 $('rvRep').onclick=()=>openRepertoire({path:rv.g.moves.slice(0,rv.cur),side:rv.g.color});
 let trainer;
 $('openPuzzles').onclick=async()=>{
-  const snap=profileSnapshot;
-  if(!snap?.weaknesses||batch.running||ccBusy)return;
+  if(batch.running||ccBusy)return;
   $('openPuzzles').disabled=true;
   try{
-    const {createTrainer}=await import('./puzzle-screen.js?v=6');
-    if(snap!==profileSnapshot||!$('profile').classList.contains('active'))return;
+    const {createTrainer}=await import('./puzzle-screen.js?v=7');
+    if(!$('profile').classList.contains('active')||batch.running||ccBusy)return;
     trainer??=createTrainer({$,show,Chessground,evaluate:fen=>evalPos(fen,rvJob),
-      cancel:()=>{rvJob++;if(primarySF.kind==='review')sfStop();},back:returnFromTool});
-    await trainer.open(snap,cfg.ccNick||'');
+      cancel:()=>{rvJob++;if(primarySF.kind==='review')sfStop();},back:()=>{returnFromTool();if(activeScreen==='profile'&&!profileSnapshot)openProfile();},
+      getHide:()=>cfg.puzzleHide!==false,setHide:value=>{cfg.puzzleHide=value;$('setPuzzleHide').checked=value;save();}});
+    await trainer.open(profileSnapshot?.weaknesses?profileSnapshot:null,cfg.ccNick||'');
   }catch(err){
     console.warn('puzzles',err);
     if($('puzzleScreen').classList.contains('active'))$('puzzleFeedback').textContent='Не удалось подготовить задачи.';
@@ -964,6 +965,8 @@ $('shareProfile').onclick=()=>{
     saveJson(JSON.stringify(data,null,2),fileName,'Профиль Last Plan').catch(e=>alert('Не удалось сохранить профиль: '+e.message));
   } catch(e) { alert('Не удалось собрать профиль: '+e.message); }
 };
+$('setPuzzleHide').checked=cfg.puzzleHide!==false;
+$('setPuzzleHide').onchange=()=>{cfg.puzzleHide=$('setPuzzleHide').checked;save();};
 $('setEval').onchange = () => { cfg.evalBar = $('setEval').checked; save(); };
 $('setDepth').onchange = () => { cfg.depth = $('setDepth').value; save(); };
 const THEMES = [
