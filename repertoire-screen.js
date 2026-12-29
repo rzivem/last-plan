@@ -1,6 +1,7 @@
+import {positions,progress,queueFor,structures,update} from './repertoire-study.js?v=2';
 import {openingCatalog,lookup,openingVariantLabel,openingStats} from './openings.js?v=4';
-import {storage} from './repertoire-store.js?v=1';
-import {key,turn,root,fresh,replay,add,reachable,readBackup,decode,category,character,inspect,session,targets,policyMove} from './repertoire.js?v=1';
+import {storage} from './repertoire-store.js?v=2';
+import {key,turn,root,fresh,replay,add,reachable,readBackup,decode,category,character,inspect,session,targets,policyMove} from './repertoire.js?v=2';
 
 const closer=()=>new Promise(r=>setTimeout(r,200));
 const percent=x=>Number.isFinite(x)?+x.toFixed(1)+'%':'—';
@@ -35,7 +36,7 @@ async function catalog(names){
   if(keys.length!==lines.length)throw Error('Обнови страницу для загрузки каталога');
   library=keys.map((k,i)=>{
     const o=lookup(names,k,lines[i].length/2);
-    return {...o,k,code:lines[i],type:category(decode(lines[i].slice(0,4))),tag:character(o.name),
+    return {...o,k,structures:structures(k),code:lines[i],type:category(decode(lines[i].slice(0,4))),tag:character(o.name),
       text:title(o),search:(title(o)+' '+o.name+' '+character(o.name)).toLowerCase()};
   });
   return library;
@@ -67,7 +68,7 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
   if(!active(initial))return;
   let book=books.find(b=>b.id===localStorage.getItem('lpRep'))||books[0];
   let color=entry.side||'white',mode='practice',policy='mixed',opponent=preferred;
-  let query=entry.family||'',filter='',sort='games',tab=entry.family?'Каталог':'Репертуар';
+  let query=entry.family||'',filter='',structure='',styleTag='',sort='games',tab=entry.family?'Каталог':'Репертуар';
   const names=await openingCatalog();
   if(!active(initial))return;
   const graph=()=>book[color];
@@ -130,6 +131,128 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
       if(name){await save(()=>{},[],fresh(name));return fn()}
     },'opt mini').setAttribute('aria-label','Создать репертуар');
   }
+  let studyGraph,studyCards,studyNotes;
+  const dateLabel=t=>new Date(t).toLocaleDateString('ru',{day:'numeric',month:'short'});
+  function dueLabel(a){
+    if(!a.attempts)return 'Новая';
+    if(a.due<=Date.now())return 'Пора повторить';
+    return 'Повторить '+(a.due-Date.now()<3600000?'через '+Math.ceil((a.due-Date.now())/60000)+' мин':dateLabel(a.due));
+  }
+  const statLine=a=>a.attempts?'Без подсказки '+a.hits+' / '+a.attempts+' · '+dueLabel(a):'Новая позиция';
+  async function study(v){
+    const g=graph();
+    if(studyGraph===g)return studyCards;
+    const valid=()=>active(v)&&g===graph();
+    const data=await index(v);
+    if(!valid())return;
+    const notes=[],cards=await positions(g,color,valid,notes);
+    if(!valid())return;
+    const history=await db.attempts(book.id,color);
+    if(!valid())return;
+    await progress(cards,history,color,valid);
+    if(!valid())return;
+    for(const a of cards.values()){
+      const counts=data.counts.get(a.k);
+      a.games=counts?[...counts.values()].reduce((s,n)=>s+n,0):0;
+    }
+    studyNotes=notes;studyGraph=g;studyCards=cards;
+    return cards;
+  }
+  function coverage(panel,data){
+    el(panel,'h2','Покрытие моих партий');
+    const strip=el(panel,'div','','coverage');
+    for(const r of data.coverage){
+      const cell=el(strip,'div');
+      el(cell,'small',r.depth+(r.depth===3?' хода':' ходов'));
+      el(cell,'b',r.total?Math.round(100*r.covered/r.total)+'%':'—','metric');
+      el(cell,'small',r.covered+' / '+r.total);
+    }
+    el(panel,'small','Доля партий по записи до твоего 3-го, 5-го, 8-го и 10-го хода. Короткие партии исключены.');
+  }
+  async function studyList(kind='due'){
+    const v=clear();backTo(()=>home('Репертуар'));window.scrollTo(0,0);
+    el(top,'div','Мои позиции · '+side[color],'hero');
+    const cards=await study(v);
+    if(!active(v))return;
+    const choices={due:'К повторению',weak:'Слабые позиции',new:'Новые',all:'Все позиции',notes:'С заметками'};
+    select(top,choices,kind,x=>studyList(x),'Показать позиции');
+    if(kind==='weak')el(top,'small','После двух верных ответов по расписанию позиция уйдёт из слабых.');
+    if(kind==='notes'){
+      if(!studyNotes.length)el(body,'small','Добавь заметку к позиции в редакторе.');
+      pages(body,studyNotes,(p,a)=>{
+        const b=btn(p,line(replay(a.path))||'Начальная позиция',()=>edit(a.path),'item');
+        el(b,'small',graph()[a.k].note.slice(0,200));
+      });
+      return;
+    }
+    const list=queueFor(cards,Date.now(),kind);
+    const total=cards.size,seen=[...cards.values()].filter(a=>a.attempts).length;
+    el(top,'small','Проверено '+seen+' из '+total+' · в подборке '+list.length);
+    if(list.length)btn(top,'Повторить · '+Math.min(10,list.length),()=>drill(list.slice(0,10),()=>studyList(kind)),'primary');
+    else el(body,'small',kind==='due'?'На сегодня всё. Следующие позиции появятся по расписанию.':'Нет подходящих позиций.');
+    pages(body,list,(p,a)=>{
+      const c=replay(a.path),b=btn(p,line(c)||'Первый ход',()=>edit(a.path),'item');
+      el(b,'small',heading(c)+' · '+a.games+' парт.');
+      el(b,'small',statLine(a));
+      if(graph()[a.k].note)el(b,'small',graph()[a.k].note.slice(0,120));
+    });
+  }
+  function drill(list,returnTo){
+    let correct=0,i=0;
+    function ask(){
+      if(i===list.length){
+        clear();backTo(returnTo);
+        el(body,'div','Без подсказки · '+correct+' из '+list.length,'hero');
+        btn(body,'К позициям',returnTo,'primary');return;
+      }
+      const a=list[i],run=session(graph(),color,a.path,'learn'),c=run.c;
+      let saved=false;
+      function draw(error=false){
+        const v=clear(true);backTo(returnTo);window.scrollTo(0,0);
+        position(c);
+        el(body,'div',(i+1)+' / '+list.length+' · '+(error?'Попробуй ещё раз':side[color]+' ходят'),'hero');
+        const actions=row(body);
+        const reveal=()=>{
+          const u=run.hint();board.setAutoShapes([arrow(u,12)]);
+          actions.replaceChildren();
+          btn(actions,'Сыграть '+san(c,u),()=>play(u));
+        };
+        btn(actions,'Подсказка',()=>board.setAutoShapes([{orig:run.hint().slice(0,2),brush:'green'}]));
+        btn(actions,'Показать ход',reveal);
+        async function play(u){
+          if(!active(v)||saved||writing)return;
+          if(!run.play(u))return draw(true);
+          saved=true;
+          const h={book:book.id,revision:book.revision,date:Date.now(),color,path:run.path,start:run.start,
+            hits:run.hits,tested:1,events:run.events,decisions:run.decisions,drill:true,
+            mode:'learn',policy:'strict',bot:'',label:heading(c),acc:null,after:null};
+          const w=clear(true);backTo(returnTo);position(c);boardAt(c,null);
+          const msg=el(body,'div','Сохраняю…','hero');
+          async function commit(){
+            if(!active(w)||writing)return;
+            writing=true;
+            try{await db.record(h)}
+            catch(e){
+              msg.textContent='Не удалось сохранить. '+e.message;
+              btn(body,'Повторить сохранение',commit,'ghost');return;
+            }finally{writing=false}
+            if(!active(w))return;
+            update(a,!!h.hits,h.date);correct+=h.hits;
+            msg.textContent=h.hits?'Верно':'С повтором или подсказкой';
+            el(body,'small',statLine(a));
+            if(graph()[a.k].note)el(body,'div',graph()[a.k].note,'repNote');
+            const r=row(body);
+            btn(r,'В редактор',()=>edit(a.path));
+            btn(r,i===list.length-1?'Итог':'Дальше',()=>{i++;ask()},'opt sel');
+          }
+          return commit();
+        }
+        boardAt(c,play);
+      }
+      draw();
+    }
+    ask();
+  }
   async function home(next=tab){
     if(!guard())return;
     const v=clear();tab=next;window.scrollTo(0,0);
@@ -145,6 +268,8 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
     const count=Object.keys(graph()).length;
     el(body,'small',count?'Позиций в репертуаре · '+count:'Добавь дебют из каталога, из партии или сделай ходы на доске.');
     btn(body,count?'Открыть на доске':'Создать на доске',()=>edit([]),'primary');
+    const studyPanel=el(body,'div');
+    if(count)btn(studyPanel,'Мои позиции и повторение',()=>studyList(),'ghost');
     btn(body,'Из своей партии',()=>personal(),'ghost');
     const r=row(body);
     btn(r,'Экспорт JSON',async()=>{
@@ -166,11 +291,22 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
       if(name){await save(b=>b.name=name);return home()}
     });
     if(!count)return;
+    const metrics=el(body,'div');
     el(body,'h2','Пробелы по своим партиям');
     const status=el(body,'small','Сверяю ответы…'),data=await index(v);
     if(!active(v))return;
+    coverage(metrics,data);
     status.textContent=data.gaps.length?'Выбери позицию, чтобы подготовить ответ.':'Новых пробелов не найдено.';
     pages(body,data.gaps,(p,g)=>btn(p,(line(replay(g.path))||'Первый ход')+' · '+g.count+' парт.',()=>edit(g.path),'item'));
+    if(data.misses.length){
+      el(body,'h2','Где я отклоняюсь');
+      pages(body,data.misses,(p,g)=>btn(p,(line(replay(g.path))||'Первый ход')+' · '+g.count+' парт.',()=>edit(g.path),'item'));
+    }
+    const cards=await study(v);
+    if(!active(v)||!cards.size)return;
+    const due=queueFor(cards),weak=queueFor(cards,Date.now(),'weak');
+    el(studyPanel,'small','К повторению · '+due.length+'   /   Слабых · '+weak.length);
+    if(weak.length)btn(studyPanel,'Повторить слабые варианты',()=>drill(weak.slice(0,10),()=>studyList('weak')),'ghost');
   }
   function pages(p,list,render){
     let i=0;
@@ -202,12 +338,18 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
     const bar=row(body);
     select(bar,{'':'Все типы',...Object.fromEntries([...new Set(items.map(o=>o.type))].map(x=>[x,x]))},filter,x=>{filter=x;render()},'Тип дебюта');
     select(bar,{games:'По частоте',accuracy:'По точности',winRate:'По победам',name:'По названию'},sort,x=>{sort=x;render()},'Сортировка');
+    const more=el(body,'details');
+    el(more,'summary','Структура и характер','item');
+    const options=values=>Object.fromEntries([...new Set(values)].sort().map(x=>[x,x]));
+    select(more,{'':'Все структуры',...options(items.flatMap(o=>o.structures))},structure,x=>{structure=x;render()},'Пешечная структура');
+    select(more,{'':'Любой характер',...options(items.flatMap(o=>o.tag.split(' · ')).filter(Boolean))},styleTag,x=>{styleTag=x;render()},'Характер варианта');
+    more.open=!!(structure||styleTag);
     const list=el(body,'div');
     function render(){
       list.replaceChildren();
       const sets=new Map(),term=query.trim().toLowerCase();
       for(const o of items){
-        if((filter&&o.type!==filter)||!o.search.includes(term))continue;
+        if((filter&&o.type!==filter)||(structure&&!o.structures.includes(structure))||(styleTag&&!o.tag.includes(styleTag))||!o.search.includes(term))continue;
         if(!sets.has(o.family))sets.set(o.family,[]);
         sets.get(o.family).push(o);
       }
@@ -225,7 +367,7 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
               if(key(replay(path))!==x.k)throw Error('Версии каталога расходятся');
               preview(path,path.length,()=>home('Каталог'));
             },'item');
-            el(b,'small',[x.type,x.tag].filter(Boolean).join(' · '));
+            el(b,'small',[x.type,x.tag,...x.structures].filter(Boolean).join(' · '));
           });
         };
         if(groups.length===1)details.open=true;
@@ -235,6 +377,8 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
   }
   function position(c){
     el(top,'div',heading(c),'hero');
+    const tags=structures(key(c));
+    if(tags.length)el(top,'small',tags.join(' · '));
     const text=el(top,'div',line(c),'line');text.scrollTop=text.scrollHeight;
   }
   function navigation(i,n,go){
@@ -317,6 +461,7 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
         });return edit(path);
       },'opt mini');del.setAttribute('aria-label','Удалить ветку');
     }
+    const detail=el(body,'div');
     const freq=el(body,'div');
     const note=el(body,'textarea');note.placeholder='Заметка к позиции';note.value=node?.note||'';note.maxLength=4000;
     const store=btn(body,'Сохранить заметку',async()=>{
@@ -330,6 +475,15 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
     for(const [u,count] of [...(data.counts.get(k)||[])].sort((a,b)=>b[1]-a[1])){
       if(labels.has(u))el(labels.get(u),'small',count+' парт.');
       else btn(freq,'＋ '+san(c,u)+' · '+count+' парт.',()=>move(u),'item');
+    }
+    if(turn(c)===color&&moves.length){
+      const cards=await study(v);
+      if(!active(v))return;
+      const a=cards.get(k);
+      if(!a)return;
+      el(detail,'small',a.games+' парт. по этой линии · '+statLine(a));
+      if(a.attempts)el(detail,'small','Последняя попытка · '+dateLabel(a.last)+' · серия по расписанию '+a.streak);
+      btn(detail,'Проверить эту позицию',()=>{if(guard())drill([a],()=>edit(path))},'ghost');
     }
   }
   function training(path,target=[]){
@@ -362,6 +516,7 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
       select(body,options,selected.join(' '),x=>target=x?x.split(' '):[],'Желаемая ветка');
     }
     btn(body,'Начать',()=>start(path,target),'primary');
+    if(!path.length)btn(body,'Интервальное повторение',()=>studyList(),'ghost');
     if(!path.length)btn(body,'Выбрать позицию на доске',()=>edit([]),'ghost');
   }
   function start(path,target=[]){
@@ -401,7 +556,7 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
   }
   async function finish(v,run,o,behavior){
     const {path,start,hits,tested,events}=run;
-    const h={book:book.id,revision:book.revision,date:Date.now(),color,path,start,hits,tested,events,
+    const h={book:book.id,revision:book.revision,date:Date.now(),color,path,start,hits,tested,events,decisions:run.decisions,
       mode,policy:behavior,bot:o.id,label:heading(run.c),acc:null,after:null};
     el(body,'div','Знание репертуара · '+fraction(h)+' ('+hits+'/'+tested+')','hero');
     const progress=el(body,'small','Считаю точность…');
@@ -427,6 +582,7 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
         progress.textContent='Не удалось сохранить результат. '+e.message;
         btn(body,'Повторить сохранение',record,'ghost');return;
       }finally{writing=false}
+      studyGraph=null;
       if(active(v))result(h);
     };
     return record();
@@ -455,8 +611,15 @@ export async function open({$,Chessground,games,stats,entry,bots,preferred,saveJ
     btn(body,'Добавить продолжение',()=>preview(h.path,first?first.i+1:h.path.length,()=>result(h),h),'ghost');
   }
   async function history(v){
-    const all=(await db.history(book.id)).filter(h=>h.color===color);
+    const records=(await db.history(book.id)).filter(h=>h.color===color);
+    const repeats=records.filter(h=>h.drill);
+    const all=records.filter(h=>!h.drill);
     if(!active(v))return;
+    if(repeats.length){
+      const d=el(body,'details');
+      el(d,'summary','Повторения позиций · '+repeats.length,'item');
+      pages(d,repeats,(p,h)=>btn(p,new Date(h.date).toLocaleString('ru')+' · '+h.label+' · '+(h.hits?'Верно':'С повтором'),()=>preview(h.path,h.start,()=>home('История'),h),'item'));
+    }
     if(!all.length){el(body,'small','Пока нет тренировок за этот цвет.');return}
     let group='',op='',day='';
     const filters=row(body),list=el(body,'div');

@@ -860,7 +860,7 @@ async function openRepertoire(entry={}) {
   const from=$('review').classList.contains('active')?'review':'profile';
   const cancel=()=>{rvJob++;if(primarySF.kind==='review')sfStop();};
   try{
-    const {open}=await import('./repertoire-screen.js?v=1');
+    const {open}=await import('./repertoire-screen.js?v=2');
     if(!$(from).classList.contains('active'))return;
     if(batch.running||ccBusy)return;
     cancel();

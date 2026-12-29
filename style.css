@@ -508,3 +508,8 @@ h1.brand{letter-spacing:.04em}
 #rep .row.tabsRep .opt{font-size:14px}
 #repBoard cg-board{touch-action:none}
 #review .topline{flex-wrap:wrap;gap:5px}
+#rep .coverage{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;text-align:center}
+#rep .coverage>div{background:#1f2228;border-radius:9px;padding:4px 0}
+#rep .coverage small{font-size:12px}
+#rep .repNote{white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 0}
+#rep summary.item{cursor:pointer;color:#a6ce89}

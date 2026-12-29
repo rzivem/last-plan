@@ -22,6 +22,21 @@ export async function storage(){
     history:id=>run(['history'],false,(tx,done)=>{
       tx.objectStore('history').index('book').getAll(id).onsuccess=e=>done(e.target.result.reverse());
     }),
+    // Keep only recall data in memory when the user is not viewing game history.
+    attempts:(id,color)=>run(['history'],false,(tx,done)=>{
+      const rows=[];
+      const request=tx.objectStore('history').index('book').openCursor(id);
+      request.onsuccess=e=>{
+        const cursor=e.target.result;
+        if(!cursor)return done(rows);
+        const h=cursor.value;
+        if(h.color===color&&h.tested){
+          const {date,tested,decisions,hits,start,path,events}=h;
+          rows.push(decisions?{date,color,tested,decisions}:{date,color,tested,hits,start,path,events});
+        }
+        cursor.continue();
+      };
+    }),
     record:h=>run(['history'],true,tx=>tx.objectStore('history').add(h)),
     save:(book,history=[])=>run(['books','history'],true,(tx,done,abort)=>{
       const books=tx.objectStore('books'),id=book.id||crypto.randomUUID();

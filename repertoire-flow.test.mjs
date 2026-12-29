@@ -18,7 +18,11 @@ globalThis.fetch=async p=>({ok:true,json:async()=>JSON.parse(fs.readFileSync(p.s
 const books=new Map(),history=[];
 const request=result=>{let r={result};queueMicrotask(()=>r.onsuccess({target:r}));return r};
 globalThis.indexedDB={open:()=>request({transaction(){
- const tx={objectStore:()=>({getAll:()=>request([...books.values()]),get:k=>request(books.get(k)),put:b=>books.set(b.id,b),add:h=>history.push(h),index:()=>({getAll:()=>request(history)})})};
+ const tx={objectStore:()=>({getAll:()=>request([...books.values()]),get:k=>request(books.get(k)),put:b=>books.set(b.id,b),add:h=>history.push(h),index:()=>({getAll:()=>request(history),openCursor(){
+   const req={};let i=0;
+   const next=()=>queueMicrotask(()=>req.onsuccess({target:{result:i<history.length?{value:history[i++],continue:next}:null}}));
+   next();return req;
+ }})})};
  setTimeout(()=>tx.oncomplete(),0);return tx;
 }})};
 let config;
@@ -38,3 +42,17 @@ assert.equal(history.length,1);assert.equal(history[0].hits,2);assert.equal(hist
 await $('repBack').onclick();await click('Каталог');
 assert.ok(ui().some(e=>e.textContent?.startsWith('Английское начало')));
 console.log('OK: preview, write, editor, test, history, catalog');
+await click('Репертуар');await click('Мои позиции и повторение');
+const filter=ui().find(e=>e['aria-label']==='Показать позиции');
+filter.value='all';await filter.onchange();
+await click('Повторить · 2');
+await config.movable.events.after('d2','d4');
+await config.movable.events.after('e2','e4');
+assert.equal(history[1].drill,true);assert.equal(history[1].hits,0);
+await click('Дальше');await config.movable.events.after('g1','f3');
+assert.equal(history[2].hits,1);
+await click('Итог');
+assert.ok(ui().some(e=>e.textContent==='Без подсказки · 1 из 2'));
+await $('repBack').onclick();await $('repBack').onclick();await click('История');
+assert.ok(ui().some(e=>e.textContent==='Повторения позиций · 2'));
+console.log('OK: due list, retry, series, persistence, history separation');
