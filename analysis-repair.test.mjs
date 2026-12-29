@@ -62,6 +62,10 @@ test('queen hang is a blunder with actual score loss',()=>{
   const L=calc.moveLosses(g.moves,g.analysis.whiteCp,null);
   assert.equal(calc.classifyMoves(g.moves,g.fens,g.analysis.whiteCp,g.analysis.best,g.analysis.gap,null,L)[4],'blunder');
 });
+function openingLines(cp){
+  const moves=['e2e4','d2d4','c2c4','g1f3','b1c3'];
+  return [...moves.map((u,i)=>'info depth 12 multipv '+(i+1)+' score cp '+(cp-i)+' pv '+u),'bestmove e2e4'];
+}
 function engine(responses) {
   let created=0;
   class Worker {
@@ -81,10 +85,10 @@ function engine(responses) {
   Object.defineProperty(api,'created',{get:()=>created});return api;
 }
 test('missing output retries on a new worker and accepts an actual zero score',async()=>{
-  const e=engine([['bestmove (none)'],['info depth 12 multipv 1 score cp 0 pv e2e4','bestmove e2e4']]);
+  const e=engine([['bestmove (none)'],openingLines(0)]);
   const r=await e.evalPos(new Chess().fen(),0);
   assert.equal(r?.best,'e2e4');assert.equal(r.cp,0);
-  assert.deepEqual(r.mpv,[['e2e4',0]]);assert.equal(e.created,2);
+  assert.deepEqual(r.mpv[0],['e2e4',0]);assert.equal(r.mpv.length,5);assert.equal(e.created,2);
 });
 test('two empty searches fail instead of inventing zero',async()=>{
   const e=engine([['bestmove (none)'],['bestmove (none)']]);
@@ -95,13 +99,13 @@ test('valid-looking search output with illegal best move is not accepted',async(
   await assert.rejects(e.evalPos(new Chess().fen(),0));
 });
 test('worker error is not permanent; a fresh worker can return a valid evaluation',async()=>{
-  const e=engine(['error',['info depth 12 multipv 1 score cp 45 pv e2e4','bestmove e2e4']]);
+  const e=engine(['error',openingLines(45)]);
   const r=await e.evalPos(new Chess().fen(),0);
   assert.equal(r?.cp,45);assert.equal(r.best,'e2e4');
 });
 
 test('silent search times out instead of poisoning the next queued search',async()=>{
-  const e=engine([[],['info depth 12 multipv 1 score cp 23 pv e2e4','bestmove e2e4']]);
+  const e=engine([[],openingLines(23)]);
   const first=e.sfRun('review',['go depth 12'],()=>{},1);
   const next=e.evalPos(new Chess().fen(),0);
   assert.equal(await first,false);
@@ -113,12 +117,12 @@ test('complete game analysis replaces only corrupt derived data after successful
   const original=structuredClone(g), saved=[];
   const scores=[0,0,0,0,0,-900,-900], responses=g.fens.map((fen,i)=>{
     const best=new Chess(fen).moves({verbose:true}).find(m=>m.lan!==g.moves[i]).lan;
-    return ['info depth 12 multipv 1 score cp '+(i%2?-scores[i]:scores[i])+' pv '+best,'bestmove '+best];
+    const cp=i%2?-scores[i]:scores[i];return {cp,best,mpv:[[best,cp]],depth:12};
   });
   // The queue/engine tests above exercise the actual worker interface; here
   // inject the evaluated positions to test the production game/store boundary.
   const build=(evaluate)=>new Function('Chess','VAL','BOOK','DB','phaseOf','evalPos','bookReady','maiaReady','sfStop',
-    src.match(/const bookHash = .*;/)[0]+'\n'+src.slice(src.indexOf('const wpc ='),src.indexOf('let rvJob ='))+'\nlet rvJob=0;'+
+    src.match(/const bookHash = .*;/)[0]+'\n'+src.slice(src.indexOf('const wpc ='),src.indexOf('let rvJob ='))+'\nlet rvJob=0;const cfg={},batch={},sfRun=()=>{},primarySF={stop:sfStop},helperSF={release:sfStop};'+
     src.slice(src.indexOf('const ANALYSIS_V ='),src.indexOf('let rv = null'))+'\n'+
     src.slice(src.indexOf('async function storeAnalysis'),src.indexOf('function rebuild'))+'\nreturn {analyzeGame,storeAnalysis,ensureAcc};'
   )(Chess,val,book,{put:async x=>saved.push(structuredClone(x))},phaseOf,evaluate,async()=>{},false,()=>{});
@@ -126,14 +130,62 @@ test('complete game analysis replaces only corrupt derived data after successful
   bad.ensureAcc(g);
   await assert.rejects(bad.analyzeGame(g,()=>{}));
   assert.equal(saved.length,0);
-  const e=engine(responses);
-  const good=build(fen=>e.evalPos(fen,0));
+  const good=build(async fen=>responses[g.fens.indexOf(fen)]);
   const a=await good.analyzeGame(g,()=>{});
   await good.storeAnalysis(g,a);
   assert.equal(saved.length,1);
+  assert.deepEqual(saved[0].analysis.refined,[4,5]);
   assert.equal(saved[0].analysis.cls[4],'blunder');
   assert.ok(saved[0].analysis.acc.w<100);
   assert.deepEqual(saved[0].moves,original.moves);
   assert.deepEqual(saved[0].notes,original.notes);
   assert.equal(g.analysisInvalid,undefined);
+});
+test('incomplete MultiPV at a higher depth cannot replace a completed snapshot',async()=>{
+  const lines=openingLines(28);
+  lines.splice(-1,1,'info depth 13 multipv 1 score cp 36 pv d2d4','bestmove d2d4');
+  const r=await engine([lines]).evalPos(new Chess().fen(),0);
+  assert.equal(r.depth,12);assert.equal(r.cp,28);assert.equal(r.best,'e2e4');
+});
+
+function reviewer(evaluate,mode='normal'){
+  const code=src.match(/const bookHash = .*;/)[0]+'\n'+src.slice(src.indexOf('const wpc ='),src.indexOf('let rvJob ='))+
+    '\nlet rvJob=0;const batch={running:false},primarySF={stop(){}},helperSF={run:1,release(){}},sfRun=0;\n'+
+    src.slice(src.indexOf('const ANALYSIS_V ='),src.indexOf('let rv = null'))+
+    '\nreturn {analyzeGame,reviewTargets,cancel(){rvJob++}}';
+  return new Function('Chess','VAL','BOOK','phaseOf','evalPos','bookReady','maiaReady','cfg',code)(
+    Chess,val,book,phaseOf,evaluate,async()=>{},false,{depth:mode});
+}
+test('two lanes keep position order, recheck both sides of losses once and preserve settings',async()=>{
+  for(const [mode,screen,deep] of [['fast',10,12],['normal',10,14],['deep',12,18]]){
+    const g=game(['e4','e5','Qh5','Nf6','a3','Nxh5'],Array(7).fill(0));
+    const calls=[],progress=[];let active=0,peak=0;
+    const api=reviewer(async(fen,job,l,slot)=>{
+      const i=g.fens.indexOf(fen);calls.push([i,l.d,slot]);peak=Math.max(peak,++active);
+      await new Promise(r=>setTimeout(r,slot?1:6));active--;
+      const best=new Chess(fen).moves({verbose:true}).find(m=>m.lan!==g.moves[i]).lan;
+      const cp=i>=5?(i%2?900:-900):0;
+      return {best,cp,mpv:[[best,cp]],depth:l.d};
+    },mode);
+    const a=await api.analyzeGame(g,(x,y)=>progress.push(x/y));
+    assert.equal(peak,2);assert.equal(calls.filter(x=>x[1]===screen).length,7);
+    assert.deepEqual(calls.filter(x=>x[1]===deep).map(x=>x[0]),[4,5]);
+    assert.deepEqual(a.whiteCp.map(x=>x||0),[0,0,0,0,0,-900,-900]);
+    assert.equal(a.cls[4],'blunder');assert.equal(progress.at(-1),1);
+    assert.deepEqual(api.reviewTargets(['a','b'],[0,0,0],['x','y','z'],[[],[],[]],[10,3,10]),[0,1,2]);
+    assert.deepEqual(progress,[...progress].sort((a,b)=>a-b));
+    assert.deepEqual(api.reviewTargets(['a','b'],[0,-300,0],['x','y','z'],[[],[],[]]),[0,1,2]);
+  }
+});
+test('helper failure retries its position and cancellation drops both results',async()=>{
+  const g=game(['e4','e5'],[0,0,0]);let failed=0;
+  const api=reviewer(async(fen,job,l,slot)=>{
+    if(slot){failed++;throw Error('worker unavailable');}
+    const best=new Chess(fen).moves({verbose:true})[0].lan;
+    return {best,cp:0,mpv:[[best,0]],depth:l.d};
+  });
+  const a=await api.analyzeGame(g,()=>{});
+  assert.equal(failed,1);assert.equal(a.best.filter(Boolean).length,3);assert.deepEqual(a.refined,[]);
+  const pending=api.analyzeGame(g,()=>assert.fail());api.cancel();
+  assert.equal(await pending,null);
 });

@@ -218,66 +218,75 @@ renderMenu();
 
 // ================= Stockfish: проверка ходов и шкала =================
 const SF_WASM = 'https://unpkg.com/stockfish@19.0.2/bin/stockfish-19-lite-single.wasm';
-// Один общий экземпляр Stockfish: каждый занимает ~130 МБ памяти, три сразу роняли телефон.
-let sf = null, sfQueue = Promise.resolve(), sfKind = null, sfSearching = false;
-function discardSf(w) {
-  if (sf === w) sf = null;
-  // Messages queued by a dead worker must never reach the next position.
-  w.onmessage = w.onerror = null;
-  try { w.terminate(); } catch {}
+// The primary lane is shared with play and puzzles. Only game reviews use a second worker.
+function stockfishLane() {
+  let sf = null, sfQueue = Promise.resolve(), sfKind = null, sfSearching = false, cancel = null;
+  function discardSf(w) {
+    if (sf === w) sf = null;
+    // Messages queued by a dead worker must never reach the next position.
+    w.onmessage = w.onerror = null;
+    try { w.terminate(); } catch {}
+  }
+  function sfStop() { if (sfKind === 'review') { cancel?.(); return; } if (sf && sfSearching) { try { sf.postMessage('stop'); } catch {} } }
+  // One worker/one search. A false result means no trustworthy completed search.
+  // A cold worker gets time to load its WASM before starting the search timer.
+  function sfRun(kind, cmds, onLine, timeoutMs, accept = () => true, active = () => true) {
+    if (kind !== 'eval' && sfKind === 'eval') sfStop();
+    const p = sfQueue.then(() => new Promise(res => {
+      if (!active()) { res(false); return; }
+      const cold = !sf;
+      let w;
+      try { w = sf ||= new Worker('vendor/sf19.js#' + encodeURIComponent(SF_WASM)); }
+      catch { res(false); return; }
+      sfKind = kind;
+      let done = false, started = false, timer, grace;
+      const fin = ok => {
+        if (done) return;
+        done = true; clearTimeout(timer); clearTimeout(grace);
+        cancel = null; sfKind = null; sfSearching = false;
+        if (!ok) discardSf(w);
+        else {
+          w.onmessage = null;
+          w.onerror = () => discardSf(w);
+        }
+        res(ok);
+      };
+      cancel = () => fin(false);
+      const search = () => {
+        if (done || started) return;
+        started = true; sfSearching = true; clearTimeout(timer);
+        timer = setTimeout(() => {
+          try { w.postMessage('stop'); } catch { fin(false); return; }
+          grace = setTimeout(() => fin(false), 800);
+        }, timeoutMs);
+        try { cmds.forEach(c => w.postMessage(c)); } catch { fin(false); }
+      };
+      w.onerror = () => fin(false);
+      w.onmessage = e => {
+        if (done || sf !== w || typeof e.data !== 'string') return;
+        const l = e.data;
+        if (!started) { if (l.trim() === 'readyok') search(); return; }
+        try {
+          onLine(l);
+          if (l.startsWith('bestmove')) fin(accept(l));
+        } catch { fin(false); }
+      };
+      if (cold) {
+        timer = setTimeout(() => fin(false), 25000);
+        try {
+          w.postMessage('uci'); w.postMessage('setoption name Hash value 16'); w.postMessage('isready');
+        } catch { fin(false); }
+      } else search();
+    }));
+    sfQueue = p.catch(() => {});
+    return p;
+  }
+
+  return {run:sfRun,stop:sfStop,get kind(){return sfKind;},get queue(){return sfQueue;},
+    release(){cancel?.();if(sf)discardSf(sf);}};
 }
-function sfStop() { if (sf && sfSearching) { try { sf.postMessage('stop'); } catch {} } }
-// One worker/one search. A false result means no trustworthy completed search.
-// A cold worker gets time to load its WASM before starting the search timer.
-function sfRun(kind, cmds, onLine, timeoutMs, accept = () => true) {
-  if (kind !== 'eval' && sfKind === 'eval') sfStop();
-  const p = sfQueue.then(() => new Promise(res => {
-    const cold = !sf;
-    let w;
-    try { w = sf ||= new Worker('vendor/sf19.js#' + encodeURIComponent(SF_WASM)); }
-    catch { res(false); return; }
-    sfKind = kind;
-    let done = false, started = false, timer, grace;
-    const fin = ok => {
-      if (done) return;
-      done = true; clearTimeout(timer); clearTimeout(grace);
-      sfKind = null; sfSearching = false;
-      if (!ok) discardSf(w);
-      else {
-        w.onmessage = null;
-        w.onerror = () => discardSf(w);
-      }
-      res(ok);
-    };
-    const search = () => {
-      if (done || started) return;
-      started = true; sfSearching = true; clearTimeout(timer);
-      timer = setTimeout(() => {
-        try { w.postMessage('stop'); } catch { fin(false); return; }
-        grace = setTimeout(() => fin(false), 800);
-      }, timeoutMs);
-      try { cmds.forEach(c => w.postMessage(c)); } catch { fin(false); }
-    };
-    w.onerror = () => fin(false);
-    w.onmessage = e => {
-      if (done || sf !== w || typeof e.data !== 'string') return;
-      const l = e.data;
-      if (!started) { if (l.trim() === 'readyok') search(); return; }
-      try {
-        onLine(l);
-        if (l.startsWith('bestmove')) fin(accept(l));
-      } catch { fin(false); }
-    };
-    if (cold) {
-      timer = setTimeout(() => fin(false), 25000);
-      try {
-        w.postMessage('uci'); w.postMessage('setoption name Hash value 16'); w.postMessage('isready');
-      } catch { fin(false); }
-    } else search();
-  }));
-  sfQueue = p.catch(() => {});
-  return p;
-}
+const primarySF=stockfishLane(), helperSF=stockfishLane(), sfRun=primarySF.run;
+function sfStop(){primarySF.stop();helperSF.release();}
 
 // Оценка списка ходов: возвращает Map uci -> cp (с точки зрения ходящего)
 let guardJob = 0;
@@ -300,10 +309,10 @@ let evalFen = null, evalQueued = false;
 function askEval() {
   if (!cfg.evalBar) return;
   evalFen = chess.fen();
-  if (sfKind === 'eval') sfStop();
+  if (primarySF.kind === 'eval') sfStop();
   if (evalQueued) return;
   evalQueued = true;
-  sfQueue.then(() => {
+  primarySF.queue.then(() => {
     evalQueued = false;
     const fen = evalFen, stm = fen.split(' ')[1];
     if (!fen) return;
@@ -854,7 +863,7 @@ $('openPuzzles').onclick=async()=>{
     const {createTrainer}=await import('./puzzle-screen.js?v=3');
     if(snap!==profileSnapshot||!$('profile').classList.contains('active'))return;
     trainer??=createTrainer({$,show,Chessground,evaluate:fen=>evalPos(fen,rvJob),
-      cancel:()=>{rvJob++;if(sfKind==='review')sfStop();},back:()=>openProfile(true)});
+      cancel:()=>{rvJob++;if(primarySF.kind==='review')sfStop();},back:()=>openProfile(true)});
     await trainer.open(snap,cfg.ccNick||'');
   }catch(err){
     console.warn('puzzles',err);
@@ -1174,31 +1183,32 @@ const CLS = {
 const CLS_HIDE = new Set(['excellent', 'good', 'book', 'forced']);
 const clsShown = k => k && CLS[k] && !CLS_HIDE.has(k);
 let rvJob = 0;
-async function evalPos(fen, job) {
+async function evalPos(fen, job, depth = DEPTHS[cfg.depth] || DEPTHS.normal, run = sfRun) {
   const legal = new Set(new Chess(fen).moves({verbose:true}).map(m => m.lan));
   for (let attempt = 0; attempt < 2; attempt++) {
     if (job !== rvJob) return null;
-    const lines = {}; let bm = null;
-    const depth = DEPTHS[cfg.depth] || DEPTHS.normal;
-    const ok = await sfRun('review', ['setoption name MultiPV value 5', 'position fen ' + fen, `go depth ${depth.d} movetime ${depth.t}`], l => {
-      if (job !== rvJob) return;
-      if (l.startsWith('info') && l.includes(' score ') && !l.includes('bound')) {
-        const m = l.match(/score (cp|mate) (-?\d+)/), pv = l.match(/ pv (\S+)/), mp = l.match(/ multipv (\d+)/);
-        if (m && pv && legal.has(pv[1])) {
-          const cp = m[1] === 'mate' ? (+m[2] > 0 ? 100000 - 100 * +m[2] : -100000 - 100 * +m[2]) : +m[2];
-          if (isScore(cp)) lines[mp ? +mp[1] : 1] = { cp, pv: pv[1], line:l.split(' pv ')[1].trim().split(/\s+/).slice(0,7) };
-        }
-      }
-      if (l.startsWith('bestmove')) bm = l.split(/\s+/)[1];
-    }, 4000, () => job === rvJob && !!lines[1] && legal.has(bm) && bm === lines[1].pv);
-    if (job !== rvJob) return null;
-    if (ok) {
-      const l1 = lines[1], l2 = lines[2], mpv = [], seen = new Set();
-      for (let k = 1; k <= 5; k++) {
-        const x = lines[k];
-        if (x && !seen.has(x.pv)) { mpv.push([x.pv, x.cp]); seen.add(x.pv); }
-      }
-      return { cp: l1.cp, best: bm, pv:l1.line, cp2: l2 ? l2.cp : null, mpv };
+    const count=Math.min(5,legal.size);
+    let batch=[],full=null,bm;
+    const ok=await run('review', ['setoption name MultiPV value 5','position fen '+fen,
+      `go depth ${depth.d} movetime ${depth.t}`],l=>{
+      if(l.startsWith('bestmove')){bm=l.split(/\s+/)[1];return;}
+      if(!l.startsWith('info ')||!l.includes(' score '))return;
+      const rank=Number(l.match(/ multipv (\d+)/)?.[1]||1);
+      if(rank===1)batch=[];
+      const d=Number(l.match(/ depth (\d+)/)?.[1]),m=l.match(/ score (cp|mate) (-?\d+)/),pv=l.match(/ pv (\S+)/);
+      if(!m||!pv||!d||l.includes('bound')||!legal.has(pv[1])||rank!==batch.length+1||
+          batch.some(x=>x.depth!==d||x.move===pv[1])){batch=[];return;}
+      const cp=m[1]==='mate'?Math.sign(+m[2])*100000-100*Number(m[2]):Number(m[2]);
+      if(!isScore(cp)||batch.at(-1)?.cp<cp){batch=[];return;}
+      batch.push({depth:d,move:pv[1],cp,line:l.slice(pv.index+4)});
+      // The final UCI iteration may contain ranks from the preceding depth.
+      if(batch.length===count&&(!full||d>=full[0].depth))full=batch.slice();
+    },Math.max(4000,depth.t+3000),()=>job===rvJob&&!!full&&legal.has(bm),()=>job===rvJob);
+    if(job!==rvJob)return null;
+    if(ok){
+      const first=full[0],mpv=full.map(x=>[x.move,x.cp]);
+      return {pv:first.line.trim().split(/\s+/).slice(0,7),depth:first.depth,cp:first.cp,
+        best:first.move,cp2:full[1]?.cp??null,mpv};
     }
     // Failed acceptance discards the worker before the queue advances.
   }
@@ -1234,23 +1244,74 @@ async function maiaProbs(g, fens, mpv, job) {
   return out;
 }
 
+// Keep both ends of a suspect move at the same requested search budget.
+function reviewTargets(moves, whiteCp, best, mpv, depth=[]) {
+  const targets = new Set(), losses = moveLosses(moves, whiteCp, mpv);
+  for (let i=0; i<moves.length; i++) {
+    const sign=i%2?-1:1, before=sign*whiteCp[i], after=sign*whiteCp[i+1];
+    const missed=before>90000 && after<90000 && moves[i]!==best[i];
+    const allowed=after< -90000 && before>= -90000;
+    const shallow=(best[i] && depth[i]<7) || (best[i+1] && depth[i+1]<7);
+    if (shallow || losses[i].loss>=4 || wpc(before)-wpc(after)>=4 || missed || allowed) {
+      if (best[i]) targets.add(i);
+      if (best[i+1]) targets.add(i+1);
+    }
+  }
+  return [...targets];
+}
 async function analyzeGame(g, onProg) {
   const job = ++rvJob;
-  sfStop();
+  primarySF.stop();
+  if (helperSF.kind) helperSF.release();
   const c = new Chess(); const fens = [c.fen()];
   for (const u of g.moves) { c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); fens.push(c.fen()); }
-  const whiteCp = [], best = [], gap = [], mpv = [], pv = [];
-  for (let i = 0; i < fens.length; i++) {
-    if (job !== rvJob) return null;
-    const p = new Chess(fens[i]), stm = p.turn();
-    let r;
-    if (p.isCheckmate()) r = { cp: -100000, best: null, mpv: [] };
-    else if (p.isDraw() || p.isStalemate()) r = { cp: 0, best: null, mpv: [] };
-    else r = await evalPos(fens[i], job);
-    if (job !== rvJob || !r) return null;
-    whiteCp.push(stm === 'w' ? r.cp : -r.cp); best.push(r.best); mpv.push(r.mpv || []); pv.push(r.pv||null);
-    gap.push(r.cp2 == null ? 0 : Math.max(0, wpc(r.cp) - wpc(r.cp2)));
-    onProg(i + 1, fens.length);
+  const whiteCp = [], best = [], gap = [], mpv = [], pv = [], depth = [];
+  const deep = DEPTHS[cfg.depth] || DEPTHS.normal;
+  const screen = deep===DEPTHS.deep ? {d:12,t:500} : {d:10,t:120};
+  let parallel=true, failure=null, refined=[];
+  async function pass(indices, limits, final) {
+    let next=0, done=0;
+    async function lane(helper) {
+      while (job===rvJob && !failure && next<indices.length && (!helper || parallel)) {
+        const i=indices[next++], p=new Chess(fens[i]);
+        let r;
+        if (p.isCheckmate() || p.isDraw()) r={cp:p.isCheckmate()?-100000:0,best:null,mpv:[]};
+        else {
+          try { r=await evalPos(fens[i],job,limits,helper?helperSF.run:sfRun); }
+          catch (err) {
+            if (!helper || job!==rvJob || failure) throw err;
+            // A device may deny the second WASM allocation. Retry this exact position.
+            parallel=false; helperSF.release();
+            r=await evalPos(fens[i],job,limits,sfRun);
+          }
+        }
+        if (job!==rvJob || failure) return;
+        if (!r) throw Error('Нет оценки Stockfish');
+        if (!final || r.depth>=depth[i]) {
+          whiteCp[i]=p.turn()==='w'?r.cp:-r.cp;
+          best[i]=r.best; mpv[i]=r.mpv; pv[i]=r.pv||null; depth[i]=r.depth??null;
+          gap[i]=r.cp2==null?0:Math.max(0,wpc(r.cp)-wpc(r.cp2));
+        }
+        done++;
+        // The size of the second pass becomes known after screening.
+        const n=fens.length;
+        onProg(final?n+done:done, final?n+indices.length:2*n);
+      }
+    }
+    await Promise.all([false,true].map(helper=>lane(helper).catch(err=>{
+      if (job===rvJob && !failure) { failure=err; sfStop(); }
+    })));
+    if (failure) throw failure;
+  }
+  try {
+    await pass(fens.map((_,i)=>i),screen,false);
+    if (job!==rvJob) return null;
+    refined=reviewTargets(g.moves,whiteCp,best,mpv,depth);
+    if (refined.length) await pass(refined,deep,true);
+    else onProg(fens.length,fens.length);
+    if (job!==rvJob) return null;
+  } finally {
+    if (job===rvJob && !batch.running) helperSF.release();
   }
   const phase = [];
   for (let i = 0; i < g.moves.length; i++) phase.push(phaseOf(fens[i], i));
@@ -1260,7 +1321,7 @@ async function analyzeGame(g, onProg) {
   const { accM, acc, ph } = computeAcc(whiteCp, phase, g.moves.length, L);
   const mp = await maiaProbs(g, fens, mpv, job);
   if (job !== rvJob) return null;
-  return { v: ANALYSIS_V, accV: ACC_V, clsV: CLS_V, fens, pv, whiteCp, best, gap, mpv, mp, cls, accM, phase, acc, ph };
+  return { v: ANALYSIS_V, accV: ACC_V, clsV: CLS_V, fens, pv, depth, refined, whiteCp, best, gap, mpv, mp, cls, accM, phase, acc, ph };
 }
 
 let rv = null, rcg = null;
@@ -1338,7 +1399,7 @@ async function openReview(g, back, startPly = g.moves.length) {
   }
 }
 async function storeAnalysis(g, a) {
-  const next = { ...g, analysis: { v: a.v, accV: a.accV, clsV: a.clsV, pv:a.pv, whiteCp: a.whiteCp, best: a.best, gap: a.gap, mpv: a.mpv, mp: a.mp, cls: a.cls, accM: a.accM, phase: a.phase, acc: a.acc, ph: a.ph } };
+  const next = { ...g, analysis: { v: a.v, accV: a.accV, clsV: a.clsV, pv:a.pv, depth:a.depth, refined:a.refined, whiteCp: a.whiteCp, best: a.best, gap: a.gap, mpv: a.mpv, mp: a.mp, cls: a.cls, accM: a.accM, phase: a.phase, acc: a.acc, ph: a.ph } };
   delete next.sc; delete next.wc; delete next.analysisInvalid;
   if (!storedAnalysisValid(next)) throw new Error('Получен неполный разбор.');
   if (g.id !== undefined) await DB.put(next);
@@ -1849,6 +1910,7 @@ $('batchBtn').onclick = async () => {
   } catch (e) {
     batch.message = `Разобрано: ${done} из ${todo.length}. ${e.message}`;
   } finally {
+    if (!helperSF.kind) helperSF.release();
     batch.running = false; batch.stop = false; profileSnapshot=null; updateShareAvailability();
     if ($('profile').classList.contains('active')) openProfile(true);
   }
