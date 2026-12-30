@@ -43,7 +43,7 @@ export async function probe(fen,signal){
    return [data.moves[0]?.uci,values];
  }finally{clearTimeout(timer);signal.removeEventListener('abort',cancel)}
 }
-function choices(c,entry){
+export function choices(c,entry){
  const [preferred,values]=entry,side=c.turn();
  return c.moves({verbose:true}).map(move=>{
    const d=values[move.lan];

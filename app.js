@@ -1,5 +1,5 @@
 import {applyBoardTheme,boardThemeButtons} from './board-themes.js?v=1';
-import {initIcons,icon,gradeIcon,face,avatarInto,historyView,catalog as setupBots,preferences,identity,statistics,rememberRating,radar} from './interface.js?v=6.2';
+import {initIcons,icon,gradeIcon,face,avatarInto,historyView,catalog as setupBots,preferences,identity,statistics,rememberRating,radar} from './interface.js?v=6.7';
 import {timeline} from './timeline.js?v=6.2';
 import { openingCatalog, showOpenings, phaseOf } from './openings.js?v=4';
 import { migrateIdentity, setIdentity, ratingSnapshot, currentRating, RATING_MODES,
@@ -180,6 +180,7 @@ function show(id,next=pane){
     if(b.id===selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
   }
   if(before!==target)window.scrollTo(0,scrollMemory.get(target)||0);
+  if(id==='profile'&&pane==='homePane'&&before!==target)refreshEndgames();
 }
 function visit(next){
   const already=locationKey()===next;
@@ -886,7 +887,7 @@ async function openProfile(fromSync) {
   const openings=await openingTask;
   if(!current()) return;
   profileSnapshot={games:list,accuracy,length,style:st,near,openings:openings||null,weaknesses};
-  populateHistory(list,openings);statistics(cfg,list,counts,accuracy,length);
+  populateHistory(list,openings);statistics(cfg,list,counts,accuracy,length);refreshEndgames();
   if(!$('repProgress').hidden)repertoireSummary();else $('openRep').dataset.due='';
   updateShareAvailability();
 }
@@ -956,22 +957,60 @@ async function openRepertoire(entry={}) {
 $('openRep').onclick=()=>openRepertoire();
 $('egBack').onclick=returnFromTool;
 $('toOpenings').onclick=()=>{show('profile');openRepertoire()};
-$('toEndgames').onclick=async()=>{
+const endgameModule=()=>import('./endgames/screen.js?v=3');
+const endgameGames=()=>profileGames.filter(g=>!g.source||!cfg.ccNick||g.nick?.toLowerCase()===cfg.ccNick.toLowerCase());
+let egRevision=0,egVisit=0;
+async function refreshEndgames(){
+  const rev=++egRevision,block=$('playerEndgames'),node=$('endgameStats');
+  const current=()=>rev===egRevision&&block.open&&!block.hidden&&activeScreen==='profile'&&pane==='homePane'&&profileSnapshot?.games===profileGames;
+  if(!current())return;
+  node.textContent='Проверяю партии…';
+  try{
+    const {profileSummary}=await endgameModule();
+    if(current())await profileSummary(node,endgameGames(),cfg.ccNick||cfg.nick,current,entry=>{
+      anchor='homePane';openEndgames(entry);
+    });
+  }catch{if(current())node.textContent='Не удалось загрузить статистику.'}
+}
+$('playerEndgames').ontoggle=refreshEndgames;
+$('toEndgames').onclick=()=>{
   if(!$('rep').classList.contains('rootPage'))return;
   $('repBack').click();
-  if(activeScreen==='rep')return;
+  if(activeScreen!=='rep')openEndgames();
+};
+async function openEndgames(entry=null){
+  if(batch.running||ccBusy)return alert('Дождись завершения обработки партий.');
+  const rev=++egVisit,from=activeScreen==='review'?rv:null;
+  if(from)anchor=pane;
+  const backToReview=from?()=>{show('review');goto(from.cur)}:null;
   show('endgames');window.scrollTo(0,0);
   $('egTop').textContent='Загружаю эндшпили…';
   try{
-    const {createEndgames}=await import('./endgames/screen.js?v=2');
-    if(activeScreen!=='endgames'||endings)return;
-    const user=cfg.ccNick||cfg.nick;
-    endings=createEndgames({$,Chessground,user,
-      games:profileGames.filter(g=>!g.source||!cfg.ccNick||g.nick?.toLowerCase()===user.toLowerCase()),
-      review:(game,ply)=>openReview(game,'profile',ply)});
+    const {createEndgames}=await endgameModule();
+    if(activeScreen!=='endgames'||endings||rev!==egVisit)return;
+    endings=createEndgames({$,Chessground,user:cfg.ccNick||cfg.nick,entry,backToReview,
+      engine:{evaluate:(fen,hard)=>evalPos(fen,rvJob,hard?DEPTHS.deep:DEPTHS.fast),
+        cancel:()=>{rvJob++;if(primarySF.kind==='review')sfStop()}},
+      games:endgameGames(),
+      review:(game,ply)=>{
+        if(from&&game===from.g){show('review');goto(ply)}
+        else openReview(game,'profile',ply);
+      }});
     await endings.open();
-  }catch{ $('egTop').textContent='Не удалось загрузить эндшпили. Открой раздел заново.' }
-};
+  }catch{if(rev===egVisit)$('egTop').textContent='Не удалось загрузить эндшпили. Открой раздел заново.'}
+}
+async function lessonAtMove(review,p){
+  const node=$('reviewLesson');
+  node.hidden=true;node.onclick=null;
+  if(!p||!review.a||review.a.fens[p-1].split(' ')[0].replace(/[^a-z]/gi,'').length>10)return;
+  try{
+    const {reviewLesson}=await endgameModule();
+    const e=await reviewLesson(review.g,review.a,p-1);
+    if(!e||rv!==review||review.cur!==p)return;
+    node.textContent=(e.direct?'Изучить':'По теме')+' · '+e.topic.title+' ›';
+    node.hidden=false;node.onclick=()=>openEndgames(e);
+  }catch{ /* The game review remains available if lesson files are offline. */ }
+}
 $('openingStats').onclick=e=>{
   const b=e.target.closest('.repLink');
   if(b)openRepertoire({...b.dataset});
@@ -1457,6 +1496,7 @@ async function openReview(g, back, startPly = g.moves.length) {
   rcg.set({ orientation: g.color, fen: new Chess().fen(), lastMove: undefined, check: false });
   rcg.setAutoShapes([]);
   $('rvEval').classList.toggle('flip', g.color === 'black');
+  $('reviewLesson').hidden=true;
   $('rvSummary').innerHTML = ''; $('rvMoves').innerHTML = ''; $('rvInfo').textContent = ''; $('rvGraph').innerHTML = '';
   $('rvProgress').classList.add('hidden'); $('rvRetry').classList.add('hidden');
   $('rvEval').querySelector('.txt').textContent='—'; $('rvEval').querySelector('.fill').style.height='50%';
@@ -1646,7 +1686,7 @@ function goto(p) {
   rcg.set({ fen: a.fens[p], lastMove: u ? [u.slice(0, 2), u.slice(2, 4)] : undefined,
     check: new Chess(a.fens[p]).inCheck() ? (a.fens[p].split(' ')[1] === 'w' ? 'white' : 'black') : false });
   rcg.setAutoShapes(shapes.concat(rvUserShapes()));
-  $('rvInfo').innerHTML = info;
+  $('rvInfo').innerHTML = info;lessonAtMove(rv,p);
   comments.innerHTML = cards;
   comments.classList.toggle('hidden', !cards||!cfg.ui.comments);
   const cp = a.whiteCp[p], bar = $('rvEval');

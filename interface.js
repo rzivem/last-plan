@@ -140,7 +140,7 @@ export function catalog(bots,cfg,save,botOpp,clocks,start){
 }
 const palette=[['Зелёный','#93bd68'],['Бирюзовый','#52bdb5'],['Светло-серый','#bfc5cc'],['Фиолетовый','#b497ea'],['Жёлтый','#e5c35b'],['Коричневый','#bc906b']];
 export function preferences(cfg,save,ratings,refresh){
-  const blocks={numbers:'Статистика',styleBlock:'Стиль игры',playerWeaknesses:'Слабые стороны',playerOpenings:'Дебюты',repProgress:'Репертуар'};
+  const blocks={numbers:'Статистика',styleBlock:'Стиль игры',playerWeaknesses:'Слабые стороны',playerOpenings:'Дебюты',playerEndgames:'Эндшпили',repProgress:'Репертуар'};
   const prefs=cfg.ui??={};
   const order=[...new Set([...(prefs.order||[]),...Object.keys(blocks)])].filter(k=>Object.hasOwn(blocks,k));
   prefs.order=order;

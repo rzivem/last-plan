@@ -288,3 +288,16 @@ body[data-screen=endgames] #dock{display:grid}
 .egLevels{gap:5px}
 .egLevels .opt{font-size:clamp(11px,3.15vw,14px);padding-inline:1px;font-variant-numeric:tabular-nums}
 #egPanel small.egHint{line-height:1.45;margin-top:12px}
+
+/* Personal endgame examples */
+.egMetric{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:7px 0;font-size:14px;color:var(--muted)}
+.egMetric b,.egMetric small{font-variant-numeric:tabular-nums;color:inherit;white-space:nowrap}
+.egMetric b{color:var(--accent)}
+.egLink,.egBreakdown summary{display:block;color:var(--accent);border:0;background:none;text-align:left;padding:9px 0;font-size:14px;cursor:pointer}
+.egLink{min-height:38px;max-width:100%;overflow-wrap:anywhere}
+.egBreakdown summary::-webkit-details-marker{display:none}
+.egBreakdown summary::after{content:'＋';float:right}
+.egBreakdown[open] summary::after{content:'−'}
+#egTop .egTopic span:first-child,#endgameStats .egTopic span:first-child,#egPanel .egTopic span:first-child{min-width:0;overflow-wrap:anywhere}
+#egTop .control{margin-top:10px}
+#endgameStats{padding-bottom:10px}

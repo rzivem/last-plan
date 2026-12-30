@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="vendor/chessground.brown.css"/>
 <link rel="stylesheet" href="vendor/chessground.cburnett.css"/>
 <link rel="stylesheet" href="style.css?v=6.3"/>
-<link rel="stylesheet" href="interface.css?v=6.6"/>
+<link rel="stylesheet" href="interface.css?v=6.7"/>
 </head>
 <body>
 <!-- ===== МЕНЮ ===== -->
@@ -49,6 +49,7 @@
   <details class="rv-card" id="playerWeaknesses"><summary><span>Слабые стороны</span><small id="weaknessStatus" aria-live="polite"></small></summary>
     <div id="weaknessStats" aria-live="polite"></div>
   </details>
+  <details id="playerEndgames"><summary>Эндшпили</summary><div id="endgameStats" aria-live="polite"></div></details>
   <details id="repProgress"><summary>Репертуар</summary><div id="repResume"></div></details></div></div>
   <div id="tab-history" hidden>
     <header class="mast"><h1>Партии</h1><button id="syncHistory" data-icon="refresh" aria-label="Синхронизация"></button><button id="filterHistory" data-icon="filter" aria-label="Фильтры"></button></header>
@@ -176,6 +177,7 @@
   <div id="rvProgress" class="progress hidden"><div id="rvBar"></div><span id="rvText"></span></div>
   <button id="rvRetry" class="ghost hidden">Повторить разбор</button>
   <div id="rvInfo" class="rvinfo"></div>
+  <button id="reviewLesson" class="egLink" hidden></button>
   <div id="rvComments" class="hidden"></div>
   <div class="boardwrap">
     <div id="rvEval" class="evalbar2"><div class="fill"></div><span class="txt">0.0</span></div>
@@ -215,6 +217,6 @@
 <nav id="dock" aria-label="Разделы">
   <button id="openProfile" data-icon="person">Профиль</button><button id="openBots" data-icon="horse">Боты</button><button id="openGames" data-icon="board">Партии</button><button id="openPuzzles" data-icon="target" disabled>Задачи</button><button id="openRep" data-icon="book" disabled>Теория</button>
 </nav>
-<script type="module" src="app.js?v=6.6"></script>
+<script type="module" src="app.js?v=6.7"></script>
 </body>
 </html>
