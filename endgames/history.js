@@ -1,3 +1,4 @@
+import {key,lookup} from './advanced.js';
 import {Chess} from '../vendor/chess.js';
 import {resultOf} from '../profile-data.js?v=5';
 import {material,outcome,uci,colorName} from './core.js';
@@ -18,11 +19,16 @@ export function progress(storage,user){
  return {mark,passed:id=>data[id]?.passed?.length||0,status:(id,evidence)=>
    evidence?.has(id)?'Закреплено':data[id]?.passed?.length?'Пройдено':data[id]?.read?'Изучено':''};
 }
-export function patterns(lessons){
+export function patterns(lessons,lines={}){
  const ids=new Map();
  for(const l of lessons)for(const fen of l.positions){
-   const key=material(fen).index;
-   if(!ids.has(key))ids.set(key,l);
+   if(l.group){
+     const entry=lookup(new Chess(fen),lines);
+     if(entry)ids.set(key(fen),{lesson:l,move:entry[0]});
+   }else{
+     const index=material(fen).index;
+     if(!ids.has(index))ids.set(index,l);
+   }
  }
  return ids;
 }
@@ -50,10 +56,10 @@ function themes(m,move,r,ids){
 export function evidenceFor(game,ids,table){
  const result=resultOf(game),moves=game.moves;
  if(!['win','draw'].includes(result)||!['white','black'].includes(game.color)||
-    !Array.isArray(moves)||moves.length<29||!['pgn','chesscom',undefined,null].includes(game.source)||
+    !Array.isArray(moves)||moves.length<27||!['pgn','chesscom',undefined,null].includes(game.source)||
     game.training||game.practice||game.mode==='opening'||game.mode==='endgame'||
     /врем|time.?out|on time|abandon|disconnect/i.test((game.termination||'')+' '+(game.text||'')))return [];
- if(game.san?.length===moves.length&&game.san.filter(s=>typeof s==='string'&&s.includes('x')).length<29)return [];
+ if(game.san?.length===moves.length&&game.san.filter(s=>typeof s==='string'&&s.includes('x')).length<27)return [];
  const c=new Chess(),hits=new Map();
  let pieces=32;
  try{
@@ -62,7 +68,12 @@ export function evidenceFor(game,ids,table){
      const mine=colorName(c.turn())===game.color;
      const m=pieces===3&&mine?material(c.fen()):null;
      const before=m?outcome(c,table):null;
+     const exact=mine&&pieces>=4&&pieces<=5?ids.get(key(c.fen())):null;
      const move=c.move(uci(moves[i]));
+     if(exact&&move.lan===exact.move&&(result==='win'||exact.lesson.goal==='draw')){
+       const id=exact.lesson.id;
+       hits.set(id,{id,game,ply:i,move:move.san});
+     }
      if(move.lan!==moves[i])return [];
      if(move.captured)pieces--;
      if(!m)continue;
@@ -83,8 +94,8 @@ export function evidenceFor(game,ids,table){
  }catch{return []}
  return [...hits.values()];
 }
-export async function collect(games,lessons,table,alive){
- const ids=patterns(lessons),found=new Map();
+export async function collect(games,lessons,table,alive,lines){
+ const ids=patterns(lessons,lines),found=new Map();
  let start=performance.now();
  for(const g of games){
    if(!alive())return found;

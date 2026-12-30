@@ -282,3 +282,9 @@ body[data-screen=endgames] #dock{display:grid}
 .egTopic:active{background:var(--soft)}
 .egWarn{color:#f5aa75}
 .egSkip{float:right}
+.egFilters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px;margin-top:18px}
+.egFilters label{color:var(--muted);font-size:13px}
+.egFilters select{margin-top:5px;min-height:44px}
+.egLevels{gap:5px}
+.egLevels .opt{font-size:clamp(11px,3.15vw,14px);padding-inline:1px;font-variant-numeric:tabular-nums}
+#egPanel small.egHint{line-height:1.45;margin-top:12px}

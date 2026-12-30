@@ -963,7 +963,7 @@ $('toEndgames').onclick=async()=>{
   show('endgames');window.scrollTo(0,0);
   $('egTop').textContent='Загружаю эндшпили…';
   try{
-    const {createEndgames}=await import('./endgames/screen.js?v=1');
+    const {createEndgames}=await import('./endgames/screen.js?v=2');
     if(activeScreen!=='endgames'||endings)return;
     const user=cfg.ccNick||cfg.nick;
     endings=createEndgames({$,Chessground,user,
