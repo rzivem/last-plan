@@ -241,7 +241,7 @@ export async function exportGame(review,active=()=>true) {
     const grade=a.cls?.[i];
     data.moves.push({
       ply:i+1,color:m.color,uci:move,san:m.san,fenAfter:m.after,
-      stockfish:{before,after,best:uci(a.best?.[i])||multiPV[0]?.uci||null,multiPV},
+      stockfish:{before,after,best:uci(a.best?.[i])||multiPV[0]?.uci||null,multiPV,depth:a.depth?.[i]??null,pv:a.pv?.[i]??null,engineBest:a.engineBest?.[i]??null},
       grade:grades.has(grade)?grade:null,
       ...(neutralAt.openingAt?.(i) ? {opening:neutralAt.openingAt(i)} : {}),
       events:neutralAt(i).map(e=>eventData(e,m.color))
@@ -252,6 +252,7 @@ export async function exportGame(review,active=()=>true) {
       start=performance.now();
     }
   }
+  if(a.audit?.mode==='smart-v8')data.detectorAudit=a.audit;
   return data;
 }
 
@@ -272,3 +273,4 @@ export async function exportGames(games, makeReview, active=()=>true, progress=(
   }
   return active()?result:null;
 }
+

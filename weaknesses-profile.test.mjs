@@ -111,7 +111,7 @@ test('training panel renders priorities, matched rating guide and navigable exam
  // Ensure the benchmark rendering is tested separately from the sample threshold.
  data.summary.player.reason='focus';
  const {nearestAwareness}=await import('./priorities.js');
- Object.assign(data.summary.player.benchmark,{ready:true,observed:4.8,currentMean:6.67,currentDelta:-1.87,awarenessMatch:nearestAwareness(4.8),
+ Object.assign(data.summary.player.benchmark,{ready:true,observed:5,currentMean:6.36,currentDelta:-1.36,awarenessMatch:nearestAwareness(5),
    focus:data.summary.player.priorities[0]});
  const node=new Element('div'),calls=[];
  const original=globalThis.document;globalThis.document={createElement:tag=>new Element(tag)};
@@ -120,7 +120,7 @@ test('training panel renders priorities, matched rating guide and navigable exam
   assert.ok(node.all.some(e=>e.textContent==='Что тренировать'));
   assert.ok(node.all.some(e=>e.textContent==='900–999'));
   assert.ok(node.all.some(e=>e.textContent==='800–899'));
-  assert.ok(node.all.some(e=>e.textContent==='6,67'));
+  assert.ok(node.all.some(e=>e.textContent==='6,36'));
   assert.ok(node.all.some(e=>e.textContent.includes('ниже среднего текущей сотни')));
   assert.ok(node.all.some(e=>e.textContent==='Практическая значимость'));
   assert.ok(node.all.some(e=>e.textContent==='Все группы · 800–899'));
@@ -136,18 +136,18 @@ test('training panel renders priorities, matched rating guide and navigable exam
 
 test('actual group mean, fitted next target and minimum coverage stay distinct',async()=>{
  const {personal,reference}=await import('./priorities.js');
- const rows=Array.from({length:10},(_,i)=>({id:i,date:i,rating:820,eligible:true,row:{decisions:20,errors:[]}}));
+ const rows=Array.from({length:10},(_,i)=>({id:i,date:i,rating:820,opponentRating:843,eligible:true,row:{decisions:20,errors:[]}}));
  const a=personal(rows,830).benchmark;
  assert.equal(a.currentMean,reference.awareness.rates[2]);assert.equal(a.observed,0);
- assert.equal(a.ready,true);assert.equal(a.currentDelta,-6.67);
+ assert.equal(a.ready,true);assert.equal(a.currentDelta,-6.36);
  assert.notEqual(a.current,a.currentMean);assert.ok(a.next<a.current);
- const highest=personal(rows.map(x=>({...x,rating:1250})),1250);
- assert.equal(highest.reason,'upperBound');assert.equal(highest.benchmark.currentMean,4.4);
+ const highest=personal(rows.map(x=>({...x,rating:1250,opponentRating:1250})),1250);
+ assert.equal(highest.reason,'upperBound');assert.equal(highest.benchmark.currentMean,5.03);
  assert.equal(highest.benchmark.next,null);assert.equal(highest.benchmark.ready,true);
  const few=personal(rows.slice(0,2),830).benchmark;
- assert.equal(few.ready,false);assert.equal(few.currentDelta,null);assert.equal(few.currentMean,6.67);
+ assert.equal(few.ready,false);assert.equal(few.currentDelta,null);assert.equal(few.currentMean,6.36);
  const noGames=personal([],830).benchmark;
- assert.equal(noGames.games,0);assert.equal(noGames.observed,null);assert.equal(noGames.currentMean,6.67);
+ assert.equal(noGames.games,0);assert.equal(noGames.observed,null);assert.equal(noGames.currentMean,6.36);
  assert.equal(personal(rows,1300).reason,'outside');
 });
 test('highest studied band still displays the current group, without a new target',async()=>{
@@ -158,7 +158,7 @@ test('highest studied band still displays the current group, without a new targe
  try {
   renderWeaknesses(node,data,games,()=>{});
   assert.ok(node.all.some(e=>e.textContent==='1200–1299'));
-  assert.ok(node.all.some(e=>e.textContent==='4,4'));
+  assert.ok(node.all.some(e=>e.textContent==='5,03'));
   assert.ok(node.all.some(e=>e.textContent.includes('1300–1399 пока нет')));
   assert.ok(node.all.some(e=>e.textContent==='Мало данных'));
  } finally {globalThis.document=original;}
@@ -166,9 +166,9 @@ test('highest studied band still displays the current group, without a new targe
 
 test('nearest attention cohort distinguishes actual observations from fitted trend',async()=>{
  const {nearestAwareness,reference}=await import('./priorities.js');
- const m=nearestAwareness(4.8);
- assert.deepEqual(m.nearest.map(r=>r.band),[900]);
- assert.equal(m.nearest[0].mean,4.67);
+ const m=nearestAwareness(5);
+ assert.deepEqual(m.nearest.map(r=>r.band),[1200]);
+ assert.equal(m.nearest[0].mean,5.03);
  assert.equal(m.trendBand,1100);
  assert.equal(nearestAwareness(0).scope,'below');
  assert.equal(nearestAwareness(20).scope,'above');
@@ -177,18 +177,18 @@ test('nearest attention cohort distinguishes actual observations from fitted tre
 });
 test('all five family comparisons and total use the current band and matched sample',async()=>{
  const {personal,reference,scores,families}=await import('./priorities.js');
- const entries=Array.from({length:10},(_,i)=>({id:i,date:i,rating:820,eligible:true,row:{decisions:20,errors:[
+ const entries=Array.from({length:10},(_,i)=>({id:i,date:i,rating:820,opponentRating:843,eligible:true,row:{decisions:20,errors:[
   {cause:'fork',group:'awareness',realization:{practicalWeight:1}},
   {cause:'unknown',group:'unknown',realization:{practicalWeight:20}}
  ]}}));
  const a=personal(entries,830).benchmark;
- assert.equal(a.ready,true);assert.equal(a.awarenessMatch.nearest[0].band,900);
+ assert.equal(a.ready,true);assert.equal(a.awarenessMatch.nearest[0].band,1200);
  assert.equal(a.families.awareness.observed,5);
- assert.equal(a.families.awareness.mean,6.67);
- assert.equal(a.families.tactics.mean,4.95);
- assert.equal(a.families.position.mean,2.49);
- assert.equal(a.families.material.mean,1.82);
- assert.equal(a.families.king.mean,1.07);
+ assert.equal(a.families.awareness.mean,6.36);
+ assert.equal(a.families.tactics.mean,5.51);
+ assert.equal(a.families.position.mean,2.37);
+ assert.equal(a.families.material.mean,2.32);
+ assert.equal(a.families.king.mean,1.00);
  for(const k of Object.keys(families))assert.equal(a.families[k].observed,scores(entries.map(e=>e.row)).rates[k]);
  assert.equal(a.total.observed,5);
  assert.equal(a.total.mean, Object.values(reference.familyRates).reduce((s,r)=>s+r[2],0));
@@ -197,3 +197,4 @@ test('all five family comparisons and total use the current band and matched sam
  assert.equal(few.awarenessMatch,null);assert.equal(few.total.delta,null);
  assert.ok(Object.values(few.families).every(r=>r.delta===null));
 });
+

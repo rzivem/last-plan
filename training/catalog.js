@@ -1,5 +1,5 @@
 import {Chess} from '../vendor/chess.js';
-import {collectPuzzles,families} from '../puzzles.js?v=3';
+import {collectPuzzles,families} from '../puzzles.js?v=4';
 import {phaseOf} from '../openings.js?v=3';
 import {CAUSES} from '../weaknesses.js?v=8';
 import {explain} from './plans.js';
@@ -102,3 +102,4 @@ export async function selection({snapshot,username='',filters={},signal}={}){
  }
  return {pool:[...unique.values()],priorities:snapshot?.weaknesses?.summary?.player?.priorities||[]};
 }
+

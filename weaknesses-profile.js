@@ -1,10 +1,12 @@
 import {experiment,enrich,comparison} from './realization.js?v=2';
-import {personal,scores,reference,families} from './priorities.js?v=4';
+import {personal,scores,reference,families} from './priorities.js?v=5';
 // The profile layer owns caching and presentation. Analyses and the game
 // history remain authoritative; the cache can always be regenerated.
 import {WEAKNESS_VERSION,GROUPS,CAUSES,scanWeaknesses,summarizeWeaknesses} from './weaknesses.js?v=8';
 
-const CACHE_VERSION=2;
+import {detectSide,validDetails,applyDetails} from './main-detector.js?v=1';
+
+const CACHE_VERSION=3;
 const finite=Number.isFinite;
 const own=(o,k)=>Object.hasOwn(o,k);
 // Two independent 32-bit checksums plus length. This is a cache identity,
@@ -21,7 +23,7 @@ export function weaknessCacheKey(g,catalogKey){
   const a=g?.analysis,n=g?.moves?.length;
   if(!(a?.v>=3)||!Array.isArray(g.moves)||!n||!['white','black'].includes(g.color)||
     ![a.whiteCp,a.best,a.mpv].every(x=>Array.isArray(x)&&x.length===n+1))return null;
-  return [CACHE_VERSION,WEAKNESS_VERSION,catalogKey,fingerprint([g.id??null,g.color,g.moves,a.v,a.whiteCp,a.best,a.mpv,a.pv])].join('/');
+  return [CACHE_VERSION,WEAKNESS_VERSION,catalogKey,fingerprint([g.id??null,g.color,g.moves,a.v,a.whiteCp,a.best,a.mpv,a.pv,a.depth,a.mpvDepths,a.engineBest,a.audit])].join('/');
 }
 function validResult(g,r){
   if(!r||r.version!==WEAKNESS_VERSION||r.gameId!==(g.id??null)||r.color!==g.color||
@@ -48,7 +50,13 @@ function validResult(g,r){
 }
 function matches(g,cache,catalogKey){
   const key=weaknessCacheKey(g,catalogKey);
-  return !!key&&!!cache&&cache.catalog===catalogKey&&cache.key===key&&validResult(g,cache.result);
+  return !!key&&!!cache&&cache.catalog===catalogKey&&cache.key===key&&validResult(g,cache.result)&&validDetails(cache.result,cache.detectorV8);
+}
+function legacyResult(g,cache,catalogKey){
+  if(cache?.catalog!==catalogKey||!validResult(g,cache.result))return null;
+  const a=g.analysis;
+  const key=[2,WEAKNESS_VERSION,catalogKey,fingerprint([g.id??null,g.color,g.moves,a.v,a.whiteCp,a.best,a.mpv,a.pv])].join('/');
+  return cache.key===key?cache.result:null;
 }
 // Called inside a single read/write transaction; never restore deleted games
 // and never overwrite concurrently changed analysis or annotations.
@@ -61,21 +69,25 @@ export async function prepareWeaknesses(games,{catalog=null,username='',rating=n
   let last=performance.now();
   for(const g of games){
     if(!active())return null;
-    let result=null;
+    let result=null,details=null;
     try{
       const key=weaknessCacheKey(g,catalogKey);
-      if(key&&matches(g,g.wc,catalogKey))result=g.wc.result;
+      if(key&&matches(g,g.wc,catalogKey)){result=g.wc.result;details=g.wc.detectorV8;}
       else if(key){
-        result=await scanWeaknesses(g,{catalog,active});
+        result=legacyResult(g,g.wc,catalogKey)??await scanWeaknesses(g,{catalog,active});
         if(!active())return null;
         if(result&&validResult(g,result)){
-          g.wc={key,catalog:catalogKey,result};
-          try{await persist(g);}catch(e){console.warn('weakness cache',e);}
+          try{details=await detectSide(g,result,catalog,active);}catch(e){console.warn('detector v8',e);}
+          if(!active())return null;
+          if(validDetails(result,details)){
+            g.wc={key,catalog:catalogKey,result,detectorV8:details};
+            try{await persist(g);}catch(e){console.warn('weakness cache',e);}
+          }else details=null;
         }else result=null;
       }
     }catch(e){console.warn('weakness analysis',e);}
     if(!active())return null;
-    results.push(result?enrich(g,result):null);onProgress(results.length,games.length);
+    results.push(result?enrich(g,details?applyDetails(result,details):result):null);onProgress(results.length,games.length);
     if(performance.now()-last>12){await new Promise(resolve=>setTimeout(resolve,0));last=performance.now();}
   }
   if(!active())return null;
@@ -84,14 +96,20 @@ export async function prepareWeaknesses(games,{catalog=null,username='',rating=n
   const entries=games.map((g,i)=>{
     const side=g.color==='white'?'w':'b',other=side==='w'?'b':'w';
     const ownRating=g.elo?.[side],opponentRating=g.elo?.[other]??g.opp?.elo;
-    const sameBand=finite(ownRating)&&finite(opponentRating)&&Math.floor(ownRating/100)===Math.floor(opponentRating/100);
-    return {id:g.id??g.url??i,date:g.date||0,row:results[i],rating:ownRating,
-      eligible:g.source==='chesscom'&&g.clock==='10+0'&&g.rated!==false&&sameBand};
+    return {id:g.id??g.url??i,date:g.date||0,row:results[i],rating:ownRating,opponentRating,
+      eligible:g.source==='chesscom'&&g.clock==='10+0'&&g.rated!==false&&finite(ownRating)&&finite(opponentRating)};
   }).filter((_,i)=>games[i].source!=='chesscom'||!nick||games[i].nick?.toLowerCase()===nick);
   summary.realization=comparison(rows);
   summary.player=personal(entries,rating);
-  summary.training=scores(rows);
-  summary.method={experiment,reference,families};
+  const recent=entries.filter(x=>x.row).sort((a,b)=>b.date-a.date).slice(0,100);
+  summary.training=scores(recent.map(x=>x.row));
+  const confidence={};
+  for(const row of rows)for(const e of row.errors){
+    const c=e.detectorV8?.confidence??'legacy';
+    confidence[c]=(confidence[c]||0)+1;
+  }
+  summary.detectorV8={version:8,covered:rows.filter(r=>r.detectorVersion===8).length,confidence};
+  summary.method={experiment,reference,families,detector:'v8; confirmed material evidence shares 1, probable shares 0.5, hypotheses share 0; existing v6 reasons are retained with review flags.',ratingWeight:'Prior 100 Elo band fills to 10 from nearest 10-point bins. Weight = 2^(-ceil(distance/10)/5), applied to both family weight and decisions. Last 100 analyzed games; at most 20 matched. Periods of 10 independent consecutive analyzed games.'};
   return {results,summary};
 }
 
@@ -118,7 +136,7 @@ export function renderWeaknesses(node,data,games,onMove){
   if(player?.games){
     const panel=add(node,'section','','weak-panel');
     add(panel,'h3','Что тренировать','weak-heading');
-    add(panel,'p','Последние '+player.games+' разобранных партий','weak-note');
+    add(panel,'p',player.priorityScope==='rating'?'Рейтинговая подборка · '+player.games+' партий':'Последние '+player.games+' разобранных партий','weak-note');
     for(const p of player.priorities.slice(0,3)){
       const detail=add(panel,'details','','weak-priority');
       const head=add(detail,'summary','','weak-cause-head');
@@ -153,6 +171,7 @@ export function renderWeaknesses(node,data,games,onMove){
         add(cell,'small',name);add(cell,'strong',number(value,2));add(cell,'small',hint,'weak-metric-hint');
       }
       add(target,'p','Вес на 100 решений, меньше — лучше. По '+b.referenceGames+' партий на сотню.','weak-note');
+      if(b.supplement?.length)add(target,'p','Своя сотня: '+b.currentGames+' · добор: '+b.supplement.length+' · с поправкой на рейтинг: '+number(b.effectiveGames,2)+' экв. партий.','weak-note');
       if(b.ready){
         const delta=b.currentDelta;
         const desc=Math.abs(delta)<.005?'Твой вес совпадает со средним текущей сотни.':
@@ -172,7 +191,7 @@ export function renderWeaknesses(node,data,games,onMove){
           add(target,'p',b.focus.label,'weak-tip');
           add(target,'p',b.focus.tip,'weak-note');
         }else if(b.next!=null) add(target,'p',player.reason==='within'?'По этому показателю ты уже в пределах ориентира следующей сотни.':'Устойчивого повтора конкретной причины пока нет.','weak-note');
-      }else add(target,'p','Подходящих партий '+b.games+' из 10, решений '+b.decisions+' из 150. Нужен рапид 10+0 против соперников твоей рейтинговой сотни.','weak-note');
+      }else add(target,'p','Подходящих партий '+b.games+' из 10, взвешенных решений '+number(b.decisions)+' из 150. Нужен рапид 10+0 против текущей или предыдущей сотни.','weak-note');
       if(b.families){
         const section=add(target,'section','','weak-peer-compare');
         add(section,'h4','Все группы · '+currentLabel,'weak-heading');
@@ -192,13 +211,14 @@ export function renderWeaknesses(node,data,games,onMove){
       if(b.next==null)add(target,'p','Для сравнения с 1300–1399 пока нет выборки.','weak-note');
       const detail=add(target,'details','','weak-explain');
       add(detail,'summary','Как сравниваются рейтинги','weak-cause-head');
-      add(detail,'p','Среднее текущей сотни взято непосредственно из исследования. Ориентир следующей сотни использует сглаженный тренд по 350 партиям и не гарантирует повышения рейтинга. Статус рейтинговой игры у старых импортов может быть неизвестен.','weak-note');
+      add(detail,'p','Среднее текущей сотни взято непосредственно из исследования. Ориентир следующей сотни использует сглаженный тренд по 700 партиям и не гарантирует повышения рейтинга. Если партий текущей сотни меньше 10, добираются ближайшие десятки предыдущей. Вес добора уменьшается вдвое за 50 Elo. Нормы предварительные. Статус рейтинговой игры у старых импортов может быть неизвестен.','weak-note');
     }else if(player.reason==='outside')add(target,'p','Рейтинг вне изученного диапазона 600–1299.','weak-note');
-    else add(target,'p','Нужны разобранные партии Chess.com 10+0 с рейтингом обоих игроков в одной сотне.','weak-note');
+    else add(target,'p','Нужны разобранные партии Chess.com 10+0 с известным рейтингом обоих игроков.','weak-note');
   }
   if(s.training&&s.realization){
     const box=add(node,'section','','weak-panel');
     add(box,'h3','Практическая значимость','weak-heading');
+    add(box,'p','Последние '+s.training.playerGames+' разобранных партий · все соперники','weak-note');
     const t=s.realization.total,max=Math.max(1,...Object.values(s.training.rates).filter(finite));
     const rateRows=Object.entries(s.training.rates).sort((a,b)=>(b[1]??0)-(a[1]??0));
     for(const [k,v] of rateRows){
@@ -209,12 +229,32 @@ export function renderWeaknesses(node,data,games,onMove){
       add(track,'i').style.width=(finite(v)?100*v/max:0)+'%';
     }
     if(s.realization.groups.unknown?.errors){
-      add(box,'p','Причина не установлена у '+s.realization.groups.unknown.errors+' ошибок · '+number(100*s.realization.groups.unknown.practicalShare)+'% практического веса.','weak-note');
+      add(box,'p','Полностью или частично не установлена причина у '+s.realization.groups.unknown.errors+' ошибок · '+number(100*s.realization.groups.unknown.practicalShare)+'% практического веса.','weak-note');
     }
     const more=add(box,'details','','weak-explain');
     add(more,'summary','Как считается вес','weak-cause-head');
     add(more,'p','Вес учитывает последствия на протяжении до трёх ответов соперника. Суммарный вес до и после поправки: '+number(t.objectiveWeight)+' → '+number(t.practicalWeight)+'.','weak-note');
     add(more,'p','Баллы на 100 решений, максимум 4 на группу за партию. Теория и неизвестные причины исключены из тренировочных направлений.','weak-note');
+  }
+  if(player?.periods?.length){
+    const panel=add(node,'details','','weak-panel weak-explain');
+    add(panel,'summary','Динамика ошибок · по 10 партий','weak-cause-head');
+    add(panel,'p','От новых к старым. Практический вес на 100 решений; меньше — лучше. Соперники всех рейтингов. Неполные периоды не сравниваются.','weak-note');
+    for(const p of player.periods){
+      const detail=add(panel,'details','','weak-explain');
+      const head=add(detail,'summary','','weak-cause-head');
+      add(head,'span',date(p.start)+' – '+date(p.end)+(p.complete?'':' · '+p.games+'/10'));
+      add(head,'b',number(p.per100,2)+(finite(p.delta)?' ('+(p.delta>0?'+':'')+number(p.delta,2)+')':''));
+      const grid=add(detail,'div','','weak-peer-table');
+      const header=add(grid,'div','','weak-peer-row weak-peer-header');
+      for(const label of ['Группа','Вес','Изменение'])add(header,'span',label);
+      for(const [k,v] of Object.entries(p.families)){
+        const line=add(grid,'div','','weak-peer-row');
+        add(line,'span',families[k]);add(line,'b',number(v,2));
+        const d=p.familyDeltas?.[k];
+        add(line,'span',finite(d)?(d>0?'+':'')+number(d,2):'—',finite(d)&&d!==0?(d<0?'weak-peer-low':'weak-peer-high'):'weak-peer-mean');
+      }
+    }
   }
   const audit=add(node,'details','','weak-audit');
   const auditHead=add(audit,'summary','','weak-summary');
@@ -271,6 +311,9 @@ export function renderWeaknesses(node,data,games,onMove){
           add(button,'small',[g.opp?.name||'Соперник',date(g.date),phases[e.phase],e.opening?.label].filter(Boolean).join(' · '));
           if(e.realization)add(button,'small','Практический вес '+number(e.realization.practicalWeight*p.fraction,2)+' / '+number(e.weight*p.fraction,2));
           if(p.fraction<1)add(button,'small','Учтено '+number(p.fraction*100)+'% веса хода');
+          if(e.detectorV8?.confidence==='probable')add(button,'small','Вероятная причина · v8');
+          if(e.detectorV8?.confidence==='confirmed')add(button,'small','Устойчиво при углублении · v8');
+          if(e.detectorV8?.confidence==='review')add(button,'small','Прежняя причина · требует проверки');
           button.onclick=()=>onMove(g,e.ply+1);
         }
         next.hidden=shown>=list.length;next.textContent='Показать ещё ('+(list.length-shown)+')';
@@ -283,3 +326,4 @@ export function renderWeaknesses(node,data,games,onMove){
   }
   add(audit,'p','Причины определяются по сохранённым оценкам и признакам позиции. Одна ошибка может иметь несколько причин с распределённым весом.','weak-note weak-foot');
 }
+

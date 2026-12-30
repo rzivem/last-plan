@@ -3,10 +3,11 @@ import {initIcons,icon,gradeIcon,face,avatarInto,historyView,catalog as setupBot
 import {timeline} from './timeline.js?v=6.2';
 import { openingCatalog, showOpenings, phaseOf } from './openings.js?v=4';
 import { migrateIdentity, setIdentity, ratingSnapshot, currentRating, RATING_MODES,
-  summarizeAccuracy, summarizeLengths, summarizeResults, resultOf, makeProfileExport } from './profile-data.js?v=5';
-import { prepareWeaknesses, renderWeaknesses, mergeWeaknessCache } from './weaknesses-profile.js?v=5';
+  summarizeAccuracy, summarizeLengths, summarizeResults, resultOf, makeProfileExport } from './profile-data.js?v=6';
+import { prepareWeaknesses, renderWeaknesses, mergeWeaknessCache } from './weaknesses-profile.js?v=6';
+import { inspectSide,planProbe,recordPass,assessProbe } from './main-detector.js?v=1';
 import { neutralCommentCard } from './review-comments.js?v=4';
-import { exportGame, exportGames } from './game-export.js?v=3';
+import { exportGame, exportGames } from './game-export.js?v=4';
 import { neutralReview } from './neutral.js?v=5';
 import { cached as styleCache, prepare as prepareStyle, playerTraits, commentInfo as styleComment } from './style-v4.js?v=4';
 import { Chessground } from './vendor/chessground.min.js';
@@ -1021,7 +1022,7 @@ $('openPuzzles').onclick=async()=>{
   if(batch.running||ccBusy)return;
   $('openPuzzles').disabled=true;
   try{
-    const {createTrainer}=await import('./puzzle-screen.js?v=8');
+    const {createTrainer}=await import('./puzzle-screen.js?v=9');
     if(!$('profile').classList.contains('active')||batch.running||ccBusy)return;
     trainer??=createTrainer({$,show,Chessground,evaluate:fen=>evalPos(fen,rvJob),
       cancel:()=>{rvJob++;if(primarySF.kind==='review')sfStop();},back:()=>{returnFromTool();if(activeScreen==='profile'&&!profileSnapshot)openProfile();},
@@ -1362,8 +1363,9 @@ async function evalPos(fen, job, depth = DEPTHS[cfg.depth] || DEPTHS.normal, run
     if(job!==rvJob)return null;
     if(ok){
       const first=full[0],mpv=full.map(x=>[x.move,x.cp]);
-      return {pv:first.line.trim().split(/\s+/).slice(0,7),depth:first.depth,cp:first.cp,
-        best:first.move,cp2:full[1]?.cp??null,mpv};
+      const lines=full.map(x=>x.line.trim().split(/\s+/).slice(0,20));
+      return {pv:lines[0].slice(0,7),depth:first.depth,cp:first.cp,lines,
+        best:first.move,engineBest:bm,mpvDepths:full.map(x=>x.depth),cp2:full[1]?.cp??null,mpv};
     }
     // Failed acceptance discards the worker before the queue advances.
   }
@@ -1420,11 +1422,11 @@ async function analyzeGame(g, onProg) {
   if (helperSF.kind) helperSF.release();
   const c = new Chess(); const fens = [c.fen()];
   for (const u of g.moves) { c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); fens.push(c.fen()); }
-  const whiteCp = [], best = [], gap = [], mpv = [], pv = [], depth = [];
+  const whiteCp = [], best = [], gap = [], mpv = [], pv = [], depth = [], engineBest = [], mpvDepths = [];
   const deep = DEPTHS[cfg.depth] || DEPTHS.normal;
   const screen = deep===DEPTHS.deep ? {d:12,t:500} : {d:10,t:120};
-  let parallel=true, failure=null, refined=[];
-  async function pass(indices, limits, final) {
+  let parallel=true, failure=null, refined=[], audit=null;
+  async function pass(indices, limits, final, probe=null, offset=fens.length) {
     let next=0, done=0;
     async function lane(helper) {
       while (job===rvJob && !failure && next<indices.length && (!helper || parallel)) {
@@ -1445,12 +1447,14 @@ async function analyzeGame(g, onProg) {
         if (!final || r.depth>=depth[i]) {
           whiteCp[i]=p.turn()==='w'?r.cp:-r.cp;
           best[i]=r.best; mpv[i]=r.mpv; pv[i]=r.pv||null; depth[i]=r.depth??null;
+          engineBest[i]=r.engineBest??null;mpvDepths[i]=r.mpvDepths??null;
           gap[i]=r.cp2==null?0:Math.max(0,wpc(r.cp)-wpc(r.cp2));
         }
+        if(probe)recordPass(probe,i,r,limits.d,depth[i]);
         done++;
         // The size of the second pass becomes known after screening.
         const n=fens.length;
-        onProg(final?n+done:done, final?n+indices.length:2*n);
+        onProg(final?offset+done:done, final?offset+indices.length:2*n);
       }
     }
     await Promise.all([false,true].map(helper=>lane(helper).catch(err=>{
@@ -1465,6 +1469,33 @@ async function analyzeGame(g, onProg) {
     if (refined.length) await pass(refined,deep,true);
     else onProg(fens.length,fens.length);
     if (job!==rvJob) return null;
+    // v8 verifies only suspect pairs after the ordinary smart pass.
+    // Always retain a complete ordinary review if the optional probe fails.
+    try {
+      const catalog=await openingCatalog();
+      const active=()=>job===rvJob;
+      const snapshot=()=>({...g,analysis:{v:ANALYSIS_V,whiteCp,best,mpv,pv,depth,engineBest,mpvDepths}});
+      let game=active()?await inspectSide(snapshot(),null,fens,catalog,active):null;
+      const probe=game&&planProbe(game);
+      if(probe&&active()){
+        let targets=probe.positions.map(x=>x.i),offset=fens.length+refined.length;
+        for(const target of [16,18]){
+          if(!active()||!targets.length)break;
+          const budget={d:target,t:target===16?3500:8000};
+          await pass(targets,budget,true,probe,offset);offset+=targets.length;
+          if(!active())return null;
+          game=await inspectSide(snapshot(),null,fens,catalog,active);
+          if(!game){audit=null;break;}
+          targets=assessProbe(probe,game,target,targets);
+          audit=probe;
+        }
+      }
+    } catch(e) {
+      // The base positions are already complete. No incomplete audit may be
+      // used to confirm a new cause, and a failure never wipes old reviews.
+      console.warn('detector v8 probe',e);audit=null;
+    }
+    if (job!==rvJob) return null;
   } finally {
     if (job===rvJob && !batch.running) helperSF.release();
   }
@@ -1476,7 +1507,7 @@ async function analyzeGame(g, onProg) {
   const { accM, acc, ph } = computeAcc(whiteCp, phase, g.moves.length, L);
   const mp = await maiaProbs(g, fens, mpv, job);
   if (job !== rvJob) return null;
-  return { v: ANALYSIS_V, accV: ACC_V, clsV: CLS_V, fens, pv, depth, refined, whiteCp, best, gap, mpv, mp, cls, accM, phase, acc, ph };
+  return { v: ANALYSIS_V, accV: ACC_V, clsV: CLS_V, fens, pv, depth, refined, engineBest, mpvDepths, audit, whiteCp, best, gap, mpv, mp, cls, accM, phase, acc, ph };
 }
 
 let rv = null, rcg = null;
@@ -1557,7 +1588,7 @@ async function openReview(g, back, startPly = g.moves.length) {
   }
 }
 async function storeAnalysis(g, a) {
-  const next = { ...g, analysis: { v: a.v, accV: a.accV, clsV: a.clsV, pv:a.pv, depth:a.depth, refined:a.refined, whiteCp: a.whiteCp, best: a.best, gap: a.gap, mpv: a.mpv, mp: a.mp, cls: a.cls, accM: a.accM, phase: a.phase, acc: a.acc, ph: a.ph } };
+  const next = { ...g, analysis: { v: a.v, accV: a.accV, clsV: a.clsV, pv:a.pv, depth:a.depth, refined:a.refined, engineBest:a.engineBest, mpvDepths:a.mpvDepths, audit:a.audit, whiteCp: a.whiteCp, best: a.best, gap: a.gap, mpv: a.mpv, mp: a.mp, cls: a.cls, accM: a.accM, phase: a.phase, acc: a.acc, ph: a.ph } };
   delete next.sc; delete next.wc; delete next.analysisInvalid;
   if (!storedAnalysisValid(next)) throw new Error('Получен неполный разбор.');
   if (g.id !== undefined) await DB.put(next);
@@ -2090,3 +2121,4 @@ preferences(cfg,save,renderRatings,refreshPanels);refreshPanels();
 $('photoMode').addEventListener('change',()=>{if(cfg.ui.photo==='auto'&&cfg.ccNick&&!cfg.avatar)ccSync(true)});
 // Initialize the home screen only after every dependency and handler is defined.
 openProfile();
+

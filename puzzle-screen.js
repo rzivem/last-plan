@@ -1,7 +1,7 @@
 import {exam,practice,readLevel,series} from './training/level.js?v=1';
 import {Chess} from './vendor/chess.js';
-import {selection,families} from './training/catalog.js?v=1';
-import {trainer} from './training/trainer.js?v=1';
+import {selection,families} from './training/catalog.js?v=2';
+import {trainer} from './training/trainer.js?v=2';
 import {CAUSES} from './weaknesses.js?v=8';
 
 const phaseNames={open:'Дебют',mid:'Миттельшпиль',end:'Эндшпиль'};
@@ -229,3 +229,4 @@ export function createTrainer({$,show,Chessground,evaluate,cancel,back,getHide=(
   await rebuild();
  }};
 }
+

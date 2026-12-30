@@ -1,5 +1,5 @@
 import {Chess} from './vendor/chess.js';
-import {families,family} from './priorities.js?v=4';
+import {families,family} from './priorities.js?v=5';
 import {CAUSES,chance,assessPosition} from './weaknesses.js?v=8';
 import {see} from './style-v4.js?v=4';
 import {detectNeutral} from './neutral.js?v=5';
@@ -25,7 +25,7 @@ export async function collectPuzzles(snapshot,username='',active=()=>true){
     for(let i=0;i<g.moves.length;i++){
       const e=errors.get(i),group=e&&family(e),fen=c.fen();
       if(e&&c.isGameOver())break;
-      if(e&&Object.hasOwn(families,group)&&Object.hasOwn(CAUSES,e.cause)&&
+      if(e&&e.detectorV8?.confidence!=='probable'&&Object.hasOwn(families,group)&&Object.hasOwn(CAUSES,e.cause)&&
         (c.turn()==='w'?'white':'black')===g.color&&e.played===g.moves[i]&&e.best!==e.played&&
         (!e.position||key(fen)===e.position)&&a.best[i]===e.best&&a.mpv[i]?.[0]?.[0]===e.best){
         const moves=c.moves({verbose:true}),lines=a.mpv[i],cp=a.whiteCp[i]*(i%2?-1:1);
@@ -149,3 +149,4 @@ export function session(pool,group='all',random=Math.random){
   return {next,retry,reveal,submit,get current(){return current;},get busy(){return busy;},
     get result(){return result;},get size(){return items.length;}};
 }
+

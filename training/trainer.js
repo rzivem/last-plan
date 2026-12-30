@@ -1,5 +1,5 @@
 import {Chess} from '../vendor/chess.js';
-import {judge} from '../puzzles.js?v=3';
+import {judge} from '../puzzles.js?v=4';
 import {chance} from '../weaknesses.js?v=8';
 import {explain} from './plans.js';
 import {shuffle,related} from './catalog.js';
@@ -110,3 +110,4 @@ export function trainer(pool,{evaluate,random=Math.random,now=()=>performance.no
   ready(){running=true;tick()},setHidden(v){hidden=v;tick()},setHideTags(v){hide=v},
   get current(){return task},get solved(){return solved.size}};
 }
+

@@ -2,13 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {Chess} from './vendor/chess.js';
+import {planProbe,recordPass,assessProbe} from './main-detector.js';
 import {summarizeAccuracy,summarizeResults,makeProfileExport} from './profile-data.js';
 import {openingStats,phaseOf} from './openings.js';
 import catalog from './opening-names.json' with {type:'json'};
 const src=fs.readFileSync(new URL('./app.js',import.meta.url),'utf8');
 const val={p:1,n:3,b:3,r:5,q:9,k:0};
+const uiStubs='const gradeIcon=k=>k, timeline=()=>({}), $=()=>null, goto=()=>{};\n';
 const book=new Set(JSON.parse(fs.readFileSync(new URL('./book.json',import.meta.url),'utf8')).p.split(','));
-const calc=new Function('Chess','VAL','BOOK','DB',src.match(/const bookHash = .*;/)[0]+'\n'+src.slice(src.indexOf('const wpc ='),src.indexOf('let rvJob ='))+'\nreturn {ensureAcc,moveLosses,classifyMoves,computeAcc};')(Chess,val,book,{put:async()=>{}});
+const calc=new Function('Chess','VAL','BOOK','DB',uiStubs+src.match(/const bookHash = .*;/)[0]+'\n'+src.slice(src.indexOf('const wpc ='),src.indexOf('let rvJob ='))+'\nreturn {ensureAcc,moveLosses,classifyMoves,computeAcc};')(Chess,val,book,{put:async()=>{}});
 function game(sans, scores, missing=false, version=3) {
   const c=new Chess(),fens=[c.fen()],moves=[];
   for(const san of sans){moves.push(c.move(san).lan);fens.push(c.fen());}
@@ -122,7 +124,7 @@ test('complete game analysis replaces only corrupt derived data after successful
   // The queue/engine tests above exercise the actual worker interface; here
   // inject the evaluated positions to test the production game/store boundary.
   const build=(evaluate)=>new Function('Chess','VAL','BOOK','DB','phaseOf','evalPos','bookReady','maiaReady','sfStop',
-    src.match(/const bookHash = .*;/)[0]+'\n'+src.slice(src.indexOf('const wpc ='),src.indexOf('let rvJob ='))+'\nlet rvJob=0;const cfg={},batch={},sfRun=()=>{},primarySF={stop:sfStop},helperSF={release:sfStop};'+
+    uiStubs+src.match(/const bookHash = .*;/)[0]+'\n'+src.slice(src.indexOf('const wpc ='),src.indexOf('let rvJob ='))+'\nlet rvJob=0;const cfg={},batch={},sfRun=()=>{},primarySF={stop:sfStop},helperSF={release:sfStop},openingCatalog=async()=>null,inspectSide=async()=>null;'+
     src.slice(src.indexOf('const ANALYSIS_V ='),src.indexOf('let rv = null'))+'\n'+
     src.slice(src.indexOf('async function storeAnalysis'),src.indexOf('function rebuild'))+'\nreturn {analyzeGame,storeAnalysis,ensureAcc};'
   )(Chess,val,book,{put:async x=>saved.push(structuredClone(x))},phaseOf,evaluate,async()=>{},false,()=>{});
@@ -148,13 +150,13 @@ test('incomplete MultiPV at a higher depth cannot replace a completed snapshot',
   assert.equal(r.depth,12);assert.equal(r.cp,28);assert.equal(r.best,'e2e4');
 });
 
-function reviewer(evaluate,mode='normal'){
-  const code=src.match(/const bookHash = .*;/)[0]+'\n'+src.slice(src.indexOf('const wpc ='),src.indexOf('let rvJob ='))+
+function reviewer(evaluate,mode='normal',inspectSide=async()=>null){
+  const code=uiStubs+src.match(/const bookHash = .*;/)[0]+'\n'+src.slice(src.indexOf('const wpc ='),src.indexOf('let rvJob ='))+
     '\nlet rvJob=0;const batch={running:false},primarySF={stop(){}},helperSF={run:1,release(){}},sfRun=0;\n'+
     src.slice(src.indexOf('const ANALYSIS_V ='),src.indexOf('let rv = null'))+
     '\nreturn {analyzeGame,reviewTargets,cancel(){rvJob++}}';
-  return new Function('Chess','VAL','BOOK','phaseOf','evalPos','bookReady','maiaReady','cfg',code)(
-    Chess,val,book,phaseOf,evaluate,async()=>{},false,{depth:mode});
+  return new Function('Chess','VAL','BOOK','phaseOf','evalPos','bookReady','maiaReady','cfg','openingCatalog','inspectSide','planProbe','recordPass','assessProbe',code)(
+    Chess,val,book,phaseOf,evaluate,async()=>{},false,{depth:mode},async()=>null,inspectSide,planProbe,recordPass,assessProbe);
 }
 test('two lanes keep position order, recheck both sides of losses once and preserve settings',async()=>{
   for(const [mode,screen,deep] of [['fast',10,12],['normal',10,14],['deep',12,18]]){
@@ -188,4 +190,26 @@ test('helper failure retries its position and cancellation drops both results',a
   assert.equal(failed,1);assert.equal(a.best.filter(Boolean).length,3);assert.deepEqual(a.refined,[]);
   const pending=api.analyzeGame(g,()=>assert.fail());api.cancel();
   assert.equal(await pending,null);
+});
+
+
+test('v8 performs targeted paired rechecks in the production review loop and retains actual evidence',async()=>{
+ const g=game(['e4','e5','Qh5','Nf6','a3','Nxh5'],Array(7).fill(0));
+ const calls=[];
+ const evaluate=async(fen,job,l,slot)=>{
+  const i=g.fens.indexOf(fen);calls.push([i,l.d]);
+  const best=new Chess(fen).moves({verbose:true}).find(m=>m.lan!==g.moves[i]).lan;
+  const cp=i>=5?(i%2?900:-900):0;
+  return {best,engineBest:best,cp,mpv:[[best,cp]],mpvDepths:[l.d===16?15:l.d],
+   depth:l.d===16?15:l.d,pv:[best],lines:[[best]]};
+ };
+ const inspect=async x=>({...x,sides:[{weaknesses:{errors:[{ply:4,cause:'unknown',loss:20}]}},{weaknesses:{errors:[]}}],
+  v7:{sides:[{errors:[{ply:4,material:{candidate:'materialLossV7',status:'candidate',delta:2},decision:{kind:'wide',acceptable:2}}]},{errors:[]}]}});
+ const a=await reviewer(evaluate,'normal',inspect).analyzeGame(g,()=>{});
+ assert.deepEqual(calls.filter(x=>x[1]>=16),[[4,16],[5,16],[4,18],[5,18]]);
+ assert.equal(a.audit.checks[0].outcome,'stable');
+ assert.equal(a.audit.positions[0].passes[0].depth,15);
+ assert.equal(a.audit.positions[0].passes[1].depth,18);
+ assert.equal(a.depth[4],18);assert.equal(a.depth[5],18);
+ assert.equal(a.cls[4],'blunder');
 });
