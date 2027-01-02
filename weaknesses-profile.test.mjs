@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {prepareWeaknesses,renderWeaknesses,weaknessCacheKey,catalogFingerprint,mergeWeaknessCache} from './weaknesses-profile.js';
+import {prepareWeaknesses,renderWeaknesses,weaknessCacheKey,catalogFingerprint,mergeWeaknessCache,errorEvidenceLines} from './weaknesses-profile.js';
 import {makeProfileExport} from './profile-data.js';
 import catalog from './opening-names.json' with {type:'json'};
 function fixture(){
@@ -198,3 +198,19 @@ test('all five family comparisons and total use the current band and matched sam
  assert.ok(Object.values(few.families).every(r=>r.delta===null));
 });
 
+
+test('evidence and punishment are distinct, including uncertain and legacy records',()=>{
+ const allocation={cause:'giveaway',fraction:.5},e={weight:2,detectorV8:{confidence:'probable'},realization:{status:'immediate',practicalWeight:.8,retained:0}};
+ const copy=structuredClone(e);
+ const labels=errorEvidenceLines(e,allocation);
+ assert.ok(labels.includes('Вероятная причина · v8'));
+ assert.ok(labels.some(x=>x.startsWith('Практический вес')&&x.endsWith(' / 1 объективного')));
+ assert.ok(labels.some(x=>x.includes('Сохранилось 0%')));
+ assert.ok(labels.includes('Учтено 50% веса хода'));
+ assert.deepEqual(e,copy);
+ assert.ok(errorEvidenceLines(e,{...allocation,cause:'unknown'})[0].includes('не установлена'));
+ const old={weight:1,realization:{status:'unobserved',practicalWeight:1,retained:null}};
+ const l=errorEvidenceLines(old,{cause:'fork',fraction:1});
+ assert.ok(l[0].includes('старый анализ'));assert.ok(l.some(x=>x.includes('Последствия не установлены')));
+ assert.ok(!l.some(x=>x.includes('Сохранилось')));
+});

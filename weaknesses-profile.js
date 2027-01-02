@@ -117,6 +117,33 @@ const number=(x,d=1)=>finite(x)?Number(x.toFixed(d)).toLocaleString('ru-RU',{max
 const percent=x=>finite(x)?number(x)+'%':'—';
 const date=x=>finite(x)?new Date(x).toLocaleDateString('ru-RU'):'';
 const phases={open:'Дебют',mid:'Миттельшпиль',end:'Эндшпиль'};
+// Display evidence separately from the estimated consequences. This is presentation only:
+// no change to allocations, practical multipliers, cache versions, or puzzle eligibility.
+const evidenceLabels={
+  confirmed:'Причина подтверждена при углублении · v8',
+  baseline:'Причина установлена прежним детектором · v8',
+  review:'Прежняя причина · требует проверки',
+  probable:'Вероятная причина · v8',
+  hypothesis:'Гипотеза · недостаточно доказательств',
+  unknown:'Причина не установлена',
+  legacy:'Уровень доказательства неизвестен · старый анализ'
+};
+export function errorEvidenceLines(e,p){
+  const confidence=e.detectorV8?.confidence??'legacy';
+  const lines=[p.cause==='unknown'||p.cause==='endError'
+    ? 'Причина этой доли не установлена'
+    : evidenceLabels[confidence]??evidenceLabels.legacy];
+  const r=e.realization;
+  if(r&&finite(r.practicalWeight)&&finite(e.weight)&&finite(p.fraction))
+    lines.push('Практический вес '+number(r.practicalWeight*p.fraction,2)+' / '+number(e.weight*p.fraction,2)+' объективного');
+  if(r?.status==='unobserved'||!finite(r?.retained))
+    lines.push('Последствия не установлены · без наблюдаемого ответа');
+  else if(r.retained>=0&&r.retained<=1)
+    lines.push('Сохранилось '+percent(100*r.retained)+' оценочной потери (до 3 ответов)');
+  if(finite(p.fraction)&&p.fraction<1)
+    lines.push('Учтено '+percent(p.fraction*100)+' веса хода');
+  return lines;
+}
 export function renderWeaknesses(node,data,games,onMove){
   node.replaceChildren();
   const add=(parent,tag,text='',cls='')=>{
@@ -234,6 +261,7 @@ export function renderWeaknesses(node,data,games,onMove){
     const more=add(box,'details','','weak-explain');
     add(more,'summary','Как считается вес','weak-cause-head');
     add(more,'p','Вес учитывает последствия на протяжении до трёх ответов соперника. Суммарный вес до и после поправки: '+number(t.objectiveWeight)+' → '+number(t.practicalWeight)+'.','weak-note');
+    add(more,'p','Ошибка — потеря оценки в момент хода; наказание — сколько этой потери сохранилось после ответов соперника. Без наблюдений вес не уменьшается.','weak-note');
     add(more,'p','Баллы на 100 решений, максимум 4 на группу за партию. Теория и неизвестные причины исключены из тренировочных направлений.','weak-note');
   }
   if(player?.periods?.length){
@@ -309,11 +337,7 @@ export function renderWeaknesses(node,data,games,onMove){
           const move=(Math.floor(e.ply/2)+1)+(e.ply%2?'… ':'. ')+(g.san?.[e.ply]||e.played);
           add(button,'b',move+' · −'+number(e.loss)+' п. п.');
           add(button,'small',[g.opp?.name||'Соперник',date(g.date),phases[e.phase],e.opening?.label].filter(Boolean).join(' · '));
-          if(e.realization)add(button,'small','Практический вес '+number(e.realization.practicalWeight*p.fraction,2)+' / '+number(e.weight*p.fraction,2));
-          if(p.fraction<1)add(button,'small','Учтено '+number(p.fraction*100)+'% веса хода');
-          if(e.detectorV8?.confidence==='probable')add(button,'small','Вероятная причина · v8');
-          if(e.detectorV8?.confidence==='confirmed')add(button,'small','Устойчиво при углублении · v8');
-          if(e.detectorV8?.confidence==='review')add(button,'small','Прежняя причина · требует проверки');
+          for(const label of errorEvidenceLines(e,p))add(button,'small',label);
           button.onclick=()=>onMove(g,e.ply+1);
         }
         next.hidden=shown>=list.length;next.textContent='Показать ещё ('+(list.length-shown)+')';
