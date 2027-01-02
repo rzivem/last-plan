@@ -1,0 +1,12 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Last Plan · Проверка старых партий</title>
+<h1>Проверка старых партий</h1>
+<p>Во временной базе проверяется сохранность синтетических разборов версий 2, 3 и 4.</p>
+<pre id="result">Проверяю…</pre>
+<script type="module">
+const output=document.getElementById('result');
+try{
+ const {verify}=await import('./storage-check.js');
+ output.textContent=JSON.stringify(await verify(),null,2);
+}catch(e){output.textContent='Ошибка: '+e.message+' '+e.stack}
+</script></html>
