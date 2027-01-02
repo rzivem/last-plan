@@ -57,7 +57,7 @@ test('missing scores, timeout, cancellation, unfinished game and empty events',a
   r.neutralAt=()=>[];
   const x=await exportGame(r);
   assert.equal(x.result,'*');assert.deepEqual(x.moves[0].events,[]);
-  assert.deepEqual(x.moves[0].stockfish,{before:null,after:null,best:null,multiPV:[]});
+  assert.deepEqual(x.moves[0].stockfish,{before:null,after:null,best:null,multiPV:[],depth:null,pv:null,engineBest:null});
   assert.equal(await exportGame(r,()=>false),null);
   r.a.fens[1]='invalid';await assert.rejects(exportGame(r),/mismatch/);
 });

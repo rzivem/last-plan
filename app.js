@@ -4,11 +4,12 @@ import {timeline} from './timeline.js?v=6.2';
 import { openingCatalog, showOpenings, phaseOf } from './openings.js?v=4';
 import { migrateIdentity, setIdentity, ratingSnapshot, currentRating, RATING_MODES,
   summarizeAccuracy, summarizeLengths, summarizeResults, resultOf, makeProfileExport } from './profile-data.js?v=6';
-import { prepareWeaknesses, renderWeaknesses, mergeWeaknessCache } from './weaknesses-profile.js?v=6';
+import { prepareWeaknesses, renderWeaknesses, mergeWeaknessCache } from './weaknesses-profile.js?v=7';
 import { inspectSide,planProbe,recordPass,assessProbe } from './main-detector.js?v=1';
 import { neutralCommentCard } from './review-comments.js?v=4';
 import { exportGame, exportGames } from './game-export.js?v=4';
 import { neutralReview } from './neutral.js?v=5';
+import { createReviewProvider } from './core/review-provider.js?v=1';
 import { cached as styleCache, prepare as prepareStyle, playerTraits, commentInfo as styleComment } from './style-v4.js?v=4';
 import { Chessground } from './vendor/chessground.min.js';
 import { Chess, SQUARES } from './vendor/chess.js';
@@ -168,7 +169,7 @@ function locationKey(){return activeScreen==='profile'?pane:activeScreen}
 function show(id,next=pane){
   const before=locationKey(),target=id==='profile'?next:id;
   if(before!==target)scrollMemory.set(before,window.scrollY);
-  if(activeScreen==='review'&&id!=='review')reviewUI.stop();
+  if(activeScreen==='review'&&id!=='review'){reviewUI.stop();rv?.positionPending?.abort()}
   if(activeScreen==='puzzleScreen'&&id!=='puzzleScreen')trainer?.close();
   if(activeScreen==='endgames'&&id!=='endgames'){endings?.close();endings=null}
   if(id==='profile')pane=next;
@@ -1519,7 +1520,9 @@ async function openReview(g, back, startPly = g.moves.length) {
   if (batch.running) batch.stop = true;
   rvJob++; sfStop();
   reviewUI.reset();$('reviewTools').append(document.querySelector('.drawbar'));
-  rv = { g, back, cur: Number.isInteger(startPly) ? Math.max(0,Math.min(g.moves.length,startPly)) : g.moves.length, a: null };
+  rv?.positionPending?.abort();
+  const reviewMode=new URLSearchParams(globalThis.location?.search??'').get('reviewCore');
+  rv = { position:createReviewProvider({mode:['provider','core'].includes(reviewMode)?reviewMode:'legacy'}), g, back, cur: Number.isInteger(startPly) ? Math.max(0,Math.min(g.moves.length,startPly)) : g.moves.length, a: null };
   show('review');
   $('versus').textContent=names(g).w+'   '+({w:g.color==='white'?'1–0':'0–1',l:g.color==='white'?'0–1':'1–0',d:'½–½'}[g.result]||'—')+'   '+names(g).b;
   window.scrollTo(0,0);
@@ -1714,9 +1717,15 @@ function goto(p) {
       if(cfg.ui.bestArrows)shapes.push({ orig: b.slice(0, 2), dest: b.slice(2, 4), brush: 'green' });
     }
   }
-  rcg.set({ fen: a.fens[p], lastMove: u ? [u.slice(0, 2), u.slice(2, 4)] : undefined,
-    check: new Chess(a.fens[p]).inCheck() ? (a.fens[p].split(' ')[1] === 'w' ? 'white' : 'black') : false });
-  rcg.setAutoShapes(shapes.concat(rvUserShapes()));
+  const review=rv;
+  review.positionPending?.abort();
+  const controller=review.positionPending=new AbortController(),boardShapes=shapes.concat(rvUserShapes());
+  const display=review.position.display(a.fens[p],controller.signal,check=>{
+    if(rv!==review||review.cur!==p||controller.signal.aborted)return;
+    rcg.set({fen:a.fens[p],lastMove:u?[u.slice(0,2),u.slice(2,4)]:undefined,check});
+    rcg.setAutoShapes(boardShapes);
+  });
+  display?.catch(e=>console.warn('review position',e));
   $('rvInfo').innerHTML = info;lessonAtMove(rv,p);
   comments.innerHTML = cards;
   comments.classList.toggle('hidden', !cards||!cfg.ui.comments);
@@ -1767,7 +1776,7 @@ $('rvExport').onclick = async () => {
 };
 $('closeReview').onclick = () => {
   rvJob++; sfStop();
-  reviewUI.reset();rv = null;
+  reviewUI.reset();rv?.positionPending?.abort();rv = null;
   openProfile();
 };
 

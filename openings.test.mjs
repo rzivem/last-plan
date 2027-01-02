@@ -74,7 +74,7 @@ test('localized variant label preserves source and rare names',()=>{
 });
 test('profile renderer shows samples, missing data, colors and semantic table',async()=>{
   class Element {
-    constructor(tag) { this.tag=tag;this.children=[];this.textContent=''; }
+    constructor(tag) { this.tag=tag;this.children=[];this.textContent='';this.dataset={}; }
     append(child) { this.children.push(child); }
     replaceChildren() { this.children=[]; }
     get all() { return [this,...this.children.flatMap(child=>child.all)]; }

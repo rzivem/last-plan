@@ -9,12 +9,15 @@ import {Chess,SQUARES} from '../vendor/chess.js';
 import * as S from '../style-v4.js';
 import * as P from '../profile-data.js';
 import * as W from '../weaknesses-profile.js';
+import {createReviewProvider} from '../core/review-provider.js';
+import {applyBoardTheme,boardThemeButtons} from '../board-themes.js';
+import {icon,gradeIcon,face,radar} from '../interface.js';
 import * as O from '../openings.js';
 const catalog=JSON.parse(readFileSync(new URL('../opening-names.json',import.meta.url),'utf8'));
 const els=new Map(), browser={};
 const element=()=>({
  classList:{add(){},remove(){},toggle(){},contains(){return true}},
- style:{},addEventListener(){},querySelector:()=>element(),querySelectorAll:()=>[],
+ dataset:{},children:[],closest:()=>null,style:{setProperty(){}},addEventListener(){},querySelector:()=>element(),querySelectorAll:()=>[],
  appendChild(){},append(){},replaceChildren(){},setAttribute(){},scrollIntoView(){},
  get parentElement(){return element();}
 });
@@ -23,7 +26,10 @@ globalThis.document=document;
 const maiaStub=class {load(){return new Promise(()=>{})}};
 let workers=0;
 const src=readFileSync(new URL('../app.js',import.meta.url),'utf8').replace('const rnd = Math.random;', 'let seed=123; const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);').replace(/^import[\s\S]*?from ['"][^'"]+['"];\s*/gm,'').replace(/\nopenProfile\(\);\s*$/,'');
-const deps={...P,...W,phaseOf:O.phaseOf,openingCatalog:async()=>catalog,
+const deps={...P,...W,createReviewProvider,applyBoardTheme,boardThemeButtons,icon,gradeIcon,face,radar,
+ initIcons(){},setupBots(){},historyView:()=>()=>{},identity(){},statistics(){},rememberRating(){},avatarInto(){},
+ preferences(cfg){cfg.ui={comments:true,bestArrows:true,maia:true,opp:true};document.getElementById('repProgress').hidden=true},
+ timeline:()=>({reset(){},mount(){},move(){},stop(){}}),phaseOf:O.phaseOf,openingCatalog:async()=>catalog,
  showOpenings:async(node,games,active)=>{const stats=await O.openingStats(games,catalog,active);if(stats)O.renderOpeningStats(node,stats);return stats;},
  window:{scrollTo(){}},confirm:()=>true};
 const app=Function(...Object.keys(deps),'Chess','SQUARES','Chessground','Maia3','document','localStorage','fetch','styleCache','styleComment','prepareStyle','playerTraits','alert','Worker','navigator','neutralReview','exportGame','exportGames','neutralCommentCard',
@@ -85,7 +91,7 @@ test('application review, profile, JSON backup, same-batch duplicate and no engi
  assert.equal(a.length,1);assert.equal(JSON.stringify(a[0].sc),expected);
  assert.equal(a[0].notes.brush,'green');
  await app.openProfile(true);
- assert.equal(a[0].wc.result.version,6);
+ assert.equal(a[0].wc.result.version,7);
  assert.equal(els.get('shareProfile').disabled,false);
  assert.equal(workers,0);
 });

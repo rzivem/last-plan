@@ -38,8 +38,9 @@ test('safe HTML, compact card, move belongs to the correct color and no stale em
   assert.equal(neutralCommentCard([],null,1,'e4'),'');
   assert.equal(neutralCommentCard(ev('6.1'),'best',0,''),'');
 });
-test('comments are exactly between the review summary and board',()=>{
+test('comments remain above the board, with tabbed summary below the board',()=>{
   const h=readFileSync(new URL('../index.html',import.meta.url),'utf8');
-  assert.ok(h.indexOf('id="rvSummary"')<h.indexOf('id="rvComments"'));
+  assert.ok(h.indexOf('id="rvSummary"')>h.indexOf('id="rboard"'));
+  assert.match(h,/data-panel="rvSummary"/);
   assert.ok(h.indexOf('id="rvComments"')<h.indexOf('id="rboard"'));
 });
