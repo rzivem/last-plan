@@ -1,3 +1,4 @@
+import {known,nonLosing,profitableSee} from './see-result.js';
 import {Chess} from './vendor/chess.js';
 import {families,family} from './priorities.js?v=5';
 import {CAUSES,chance,assessPosition} from './weaknesses.js?v=8';
@@ -65,13 +66,14 @@ function stillExposed(t,c){
   if(!reply)return false;
   if(reply.san.endsWith('#'))return true;
   const patterns={fork:/^1\.([1-9]|1[0-5])$/,pin:/^1\.2[34]$/,skewer:/^1\.3[4-7]$/,discovery:/^1\.(40|41|42|44|47)$/};
-  if(patterns[t.cause]&&see(c.fen(),reply.lan)>=0){
+  const material=['ignoredThreat','hanging','removedGuard','lostPawn'].includes(t.cause)&&reply.captured;
+  if(!patterns[t.cause]&&!material)return false;
+  const net=see(c.fen(),reply.lan);
+  if(!known(net))return null;
+  if(patterns[t.cause]&&nonLosing(net)){
     return detectNeutral(c.fen(),reply.lan,{ply:t.ply+1}).some(x=>patterns[t.cause].test(x.id));
   }
-  if(['ignoredThreat','hanging','removedGuard','lostPawn'].includes(t.cause)&&reply.captured){
-    return see(c.fen(),reply.lan)>0;
-  }
-  return false;
+  return !!material&&profitableSee(net);
 }
 export async function judge(task,u,evaluate){
   const c=new Chess(task.fen),move=c.moves({verbose:true}).find(m=>m.lan===u);
@@ -99,8 +101,10 @@ export async function judge(task,u,evaluate){
   let accepted=loss<2;
   if(task.cause==='missedMate'||task.cause==='missedForcedMate'&&value<90000)accepted=false;
   if(task.defense&&!draw){
-    const danger=stillExposed(task,c)||value<=-90000||c.moves({verbose:true}).some(m=>m.san.endsWith('#'));
+    const exposed=stillExposed(task,c);
+    const danger=exposed===true||value<=-90000||c.moves({verbose:true}).some(m=>m.san.endsWith('#'));
     if(danger)accepted=false;
+    else if(exposed===null)throw Error('Не удалось проверить размен в защите');
     else if(!accepted&&loss<task.loss&&reply){
       // A modest positional concession can solve a defense. Reject another
       // concrete error identified in the candidate's own continuation.
