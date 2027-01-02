@@ -12,3 +12,7 @@
 - [ONNX Runtime Web](https://onnxruntime.ai/) (MIT)
 
 Код распространяется по лицензии GPL-3.0 (см. LICENSE).
+
+## Проверки и выпуск
+
+`node scripts/test.mjs` — все локальные тесты Node. [Реестр поставки и контроль выпуска](docs/release-registry.md).
